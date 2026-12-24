@@ -24,6 +24,10 @@ pub struct Frozen<'a> {
 }
 
 impl Frozen<'_> {
+    pub fn unplug(mut self) {
+        self.keyboard.plugged_in = None;
+    }
+
     pub fn select(mut self, profile: Profile) {
         self.keyboard.simulator.answer(&Request::SelectProfile(profile));
     }

@@ -223,6 +223,57 @@ pub enum Saving {
     Failed(String),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Record {
+    Keymap(Profile, bool),
+    Settings(Profile),
+}
+
+impl Record {
+    fn keymap(profile: Profile, layer: Layer) -> Record {
+        Record::Keymap(profile, layer == Layer::Fn)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Writes {
+    newest: BTreeMap<Record, u64>,
+    failed: BTreeMap<Record, String>,
+    interrupted: Option<String>,
+}
+
+impl Writes {
+    fn sent(&mut self, record: Record, revision: u64) {
+        self.newest.insert(record, revision);
+    }
+
+    fn overtaken(&self, record: Record, revision: u64) -> bool {
+        self.newest.get(&record).is_some_and(|newest| *newest > revision)
+    }
+
+    fn answered(&mut self, record: Record, problem: Option<String>) {
+        self.newest.remove(&record);
+        match problem {
+            Some(problem) => self.failed.insert(record, problem),
+            None => self.failed.remove(&record),
+        };
+    }
+
+    fn reconnected(&mut self) -> Saving {
+        self.newest.clear();
+        self.failed.clear();
+        self.interrupted.take().map_or(Saving::Idle, Saving::Failed)
+    }
+
+    fn saving(&self) -> Saving {
+        match self.failed.values().next() {
+            Some(problem) => Saving::Failed(problem.clone()),
+            None if self.newest.is_empty() => Saving::Saved,
+            None => Saving::Writing,
+        }
+    }
+}
+
 pub struct State {
     pub link: Link,
     pub snapshot: Option<Snapshot>,
@@ -235,6 +286,7 @@ pub struct State {
     pub selected: Option<usize>,
     pub group: Group,
     pub saving: Saving,
+    pub writes: Writes,
     pub notice: Option<String>,
     pub per_key: BTreeMap<(Profile, ColourSlot), PerKey>,
     pub tester: Tester,
@@ -278,6 +330,7 @@ impl State {
             selected: None,
             group: Group::Modifiers,
             saving: Saving::Idle,
+            writes: Writes::default(),
             notice: None,
             per_key: BTreeMap::new(),
             tester: Tester::default(),
@@ -350,8 +403,9 @@ impl State {
 
     fn write_keymap(&mut self, profile: Profile, layer: Layer, keymap: Keymap) {
         if let Some(worker) = &self.worker {
-            self.saving = Saving::Writing;
-            worker.write(Write::Keymap(profile, layer, Box::new(keymap)));
+            let revision = worker.write(Write::Keymap(profile, layer, Box::new(keymap)));
+            self.writes.sent(Record::keymap(profile, layer), revision);
+            self.saving = self.writes.saving();
         }
     }
 
@@ -385,8 +439,9 @@ impl State {
         };
         snapshot.profile_mut(profile).settings = settings.clone();
         if let Some(worker) = &self.worker {
-            self.saving = Saving::Writing;
-            worker.write(Write::Settings(profile, Box::new(settings)));
+            let revision = worker.write(Write::Settings(profile, Box::new(settings)));
+            self.writes.sent(Record::Settings(profile), revision);
+            self.saving = self.writes.saving();
         }
     }
 
@@ -605,6 +660,7 @@ impl State {
                 self.lost = None;
                 self.reveal = None;
                 self.notice = None;
+                self.saving = self.writes.reconnected();
                 self.designs.clear();
                 self.per_key.clear();
             }
@@ -618,7 +674,10 @@ impl State {
                 });
             }
             Event::Unreadable(_) | Event::BackupFailed(_) => self.notice = problem,
-            Event::WriteRefused(_) => self.saving = problem.map_or(Saving::Idle, Saving::Failed),
+            Event::WriteRefused(_, revision) => {
+                self.writes.newest.retain(|_, newest| *newest != revision);
+                self.saving = problem.map_or(Saving::Idle, Saving::Failed);
+            }
             Event::ActiveProfile(active) => {
                 if let Some(snapshot) = self.snapshot.as_mut() {
                     snapshot.active = active;
@@ -627,30 +686,44 @@ impl State {
                     self.editing = profile;
                 }
             }
+            Event::NotWritten => self.writes.interrupted = problem,
             Event::KeymapStored {
                 profile,
                 layer,
                 keymap,
+                revision,
                 ..
             } => {
+                let record = Record::keymap(profile, layer);
+                if self.writes.overtaken(record, revision) {
+                    return;
+                }
                 if let Some(snapshot) = self.snapshot.as_mut() {
                     *snapshot.profile_mut(profile).keymap_mut(layer) = keymap;
                 }
-                self.saving = problem.map_or(Saving::Saved, Saving::Failed);
+                self.writes.answered(record, problem);
+                self.saving = self.writes.saving();
             }
             Event::SettingsStored {
-                profile, settings, ..
-            } => {
-                if let Some(snapshot) = self.snapshot.as_mut() {
-                    snapshot.profile_mut(profile).settings = settings;
-                }
-                self.saving = problem.map_or(Saving::Saved, Saving::Failed);
+                profile,
+                settings,
+                revision,
+                ..
             }
-            Event::SettingsOvertaken { profile, settings } => {
+            | Event::SettingsOvertaken {
+                profile,
+                settings,
+                revision,
+            } => {
+                let record = Record::Settings(profile);
+                if self.writes.overtaken(record, revision) {
+                    return;
+                }
                 if let Some(snapshot) = self.snapshot.as_mut() {
                     snapshot.profile_mut(profile).settings = settings;
                 }
-                self.saving = problem.map_or(Saving::Idle, Saving::Failed);
+                self.writes.answered(record, problem);
+                self.saving = self.writes.saving();
             }
             Event::PerKeyColours {
                 profile,
@@ -750,14 +823,70 @@ mod tests {
             profile: FIRST_PROFILE,
             settings: settings.clone(),
             verified: true,
+            revision: 1,
         });
         assert_eq!(s.saving, Saving::Saved);
         s.apply(Event::SettingsStored {
             profile: FIRST_PROFILE,
             settings,
             verified: false,
+            revision: 2,
         });
         assert!(matches!(s.saving, Saving::Failed(_)));
+    }
+
+    fn stored(layer: Layer, keymap: Keymap, verified: bool, revision: u64) -> Event {
+        Event::KeymapStored {
+            profile: FIRST_PROFILE,
+            layer,
+            keymap,
+            verified,
+            revision,
+        }
+    }
+
+    #[test]
+    fn a_failed_layer_stays_not_saved_until_that_layer_is_stored() {
+        let mut s = connected();
+        let keys = fixture_snapshot().profile(FIRST_PROFILE).clone();
+        s.apply(stored(Layer::Base, keys.base.clone(), false, 1));
+        s.apply(stored(Layer::Fn, keys.fn_layer, true, 2));
+        assert!(matches!(s.saving, Saving::Failed(_)));
+        s.apply(stored(Layer::Base, keys.base, true, 3));
+        assert_eq!(s.saving, Saving::Saved);
+    }
+
+    #[test]
+    fn the_answer_to_an_older_write_does_not_undo_a_newer_edit() {
+        let mut s = connected();
+        let record = Record::keymap(FIRST_PROFILE, Layer::Base);
+        let first = fixture_snapshot().profile(FIRST_PROFILE).base.clone();
+        let mut second = first.clone();
+        assert!(second.set(0, Action::Key(0x04)));
+        if let Some(snapshot) = s.snapshot.as_mut() {
+            snapshot.profile_mut(FIRST_PROFILE).base = second.clone();
+        }
+        s.writes.sent(record, 1);
+        s.writes.sent(record, 2);
+        let base = |s: &State| s.snapshot.as_ref().map(|k| k.profile(FIRST_PROFILE).base.clone());
+        s.apply(stored(Layer::Base, first, true, 1));
+        assert_eq!(base(&s), Some(second.clone()));
+        s.apply(stored(Layer::Base, second.clone(), true, 2));
+        assert_eq!(base(&s), Some(second));
+        assert_eq!(s.saving, Saving::Saved);
+    }
+
+    #[test]
+    fn a_change_cut_off_by_unplugging_is_told_once_the_keyboard_is_back() {
+        let mut s = connected();
+        s.apply(Event::Lost("HID: device disconnected".into()));
+        s.apply(Event::NotWritten);
+        s.apply(Event::Searching);
+        s.apply(Event::Connected(fixture_snapshot()));
+        assert!(matches!(s.saving, Saving::Failed(_)));
+        s.apply(Event::Searching);
+        s.apply(Event::Connected(fixture_snapshot()));
+        assert_eq!(s.saving, Saving::Idle);
     }
 
     #[test]
