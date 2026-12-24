@@ -87,7 +87,7 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 fn focus_the_tester(s: &mut State, focused: bool, tx: &mut Tx) {
     s.tester.listening = focused;
-    if focused {
+    if focused && !tx.text_focused() {
         tx.focus(view::widgets::ROOT, false);
     }
 }
