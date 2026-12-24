@@ -81,7 +81,7 @@ The menu bar icon lists the Profiles in use and switches between them without op
 
 ## Lighting
 
-**Lighting** sets the effect, brightness, speed, direction and colour of the Profile you are editing. Each Profile keeps its own lighting. Pick a colour from the swatches, or the rainbow swatch at the end to cycle through all colours. Effects that pick their own colours, such as **Wave**, dim the swatches.
+**Lighting** sets the effect, brightness, speed, direction and colour of the Profile you are editing. Each Profile keeps its own lighting. Pick a colour from the swatches, or the rainbow swatch at the end to cycle through all colours. Effects that pick their own colours, such as **Color cycle**, dim the swatches.
 
 When a Profile uses the **Per key** effect, the Lighting tab reads its key colours from the keyboard and tints each key on the picture in its colour. A key with no colour stays grey. Eclipse cannot change these colours yet, so set them in the vendor's panel. If the keyboard does not answer, the picture stays grey and a line above it says so.
 

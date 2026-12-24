@@ -46,6 +46,16 @@ impl ProfileSettings {
             Effect::SPIRAL => ROTARY.get(usize::from(self.bytes[ROTARY_DIRECTION])).copied(),
             _ => None,
         };
+        if effect == Effect::PER_KEY {
+            return Lighting {
+                effect,
+                brightness: self.bytes[BRIGHTNESS + e].min(MAX_LEVEL),
+                speed: MAX_LEVEL / 2,
+                direction: None,
+                rainbow: false,
+                color: self.color(0),
+            };
+        }
         Lighting {
             effect,
             brightness: self.bytes[BRIGHTNESS + e].min(MAX_LEVEL),
@@ -58,11 +68,7 @@ impl ProfileSettings {
 
     fn color_in_use(&self, effect: Effect) -> u8 {
         let index = self.bytes[MULTICOLOR + usize::from(effect.wire())];
-        if effect == Effect::PER_KEY || index >= MULTICOLOR_ON {
-            0
-        } else {
-            index
-        }
+        if index >= MULTICOLOR_ON { 0 } else { index }
     }
 
     fn color(&self, index: u8) -> Rgb {
@@ -89,6 +95,19 @@ impl ProfileSettings {
         let e = usize::from(lighting.effect.wire());
         bytes[EFFECT] = lighting.effect.wire();
         bytes[BRIGHTNESS + e] = lighting.brightness.min(MAX_LEVEL);
+        bytes[BREATHING_FLAG] = if lighting.effect == Effect::BREATHING {
+            0
+        } else {
+            MULTICOLOR_ON
+        };
+        bytes[DEBOUNCE] = debounce;
+        if lighting.effect == Effect::PER_KEY {
+            bytes[PER_KEY_SLOT] = ColourSlot::new(bytes[PER_KEY_SLOT])
+                .unwrap_or(ColourSlot::ALL[0])
+                .number();
+            return ProfileSettings { bytes };
+        }
+        bytes[PER_KEY_SLOT] = 0;
         bytes[SPEED + e] = SPEED_BASE - lighting.speed.min(MAX_LEVEL);
         let in_use = self.color_in_use(lighting.effect);
         let index = if !lighting.rainbow && self.color(in_use) == lighting.color {
@@ -104,15 +123,6 @@ impl ProfileSettings {
             Some(d) => bytes[LINEAR_DIRECTION] = position(&LINEAR, d),
             None => {}
         }
-        if lighting.effect != Effect::PER_KEY {
-            bytes[PER_KEY_SLOT] = 0;
-        }
-        bytes[BREATHING_FLAG] = if lighting.effect == Effect::BREATHING {
-            0
-        } else {
-            MULTICOLOR_ON
-        };
-        bytes[DEBOUNCE] = debounce;
         let i = usize::from(index);
         bytes[RED + i] = lighting.color.r;
         bytes[GREEN + i] = lighting.color.g;

@@ -20,20 +20,6 @@ const SWATCHES: [(&str, Rgb); 9] = [
 
 const HINT: &str = "Each profile keeps its own lighting. Changes are saved on the keyboard.";
 
-fn change(s: &mut State, f: impl Fn(&mut Lighting)) {
-    let Some(snapshot) = &s.snapshot else { return };
-    let settings = snapshot.profile(s.editing).settings.clone();
-    let debounce = snapshot.timing.debounce_ms;
-    let mut lighting = settings.lighting();
-    f(&mut lighting);
-    let directions = lighting.effect.directions();
-    if lighting.direction.is_none_or(|d| !directions.contains(&d)) {
-        lighting.direction = directions.first().copied();
-    }
-    let profile = s.editing;
-    s.write_settings(profile, settings.with_lighting(&lighting, debounce));
-}
-
 #[derive(Debug, Clone, Copy)]
 enum Tone {
     Off,
@@ -226,7 +212,7 @@ fn effects(l: &Lighting, p: Palette) -> El {
                     effect.label(),
                     l.effect == effect,
                     p,
-                    move |s: &mut State| change(s, |l| l.effect = effect),
+                    move |s: &mut State| s.change_lighting(|l| l.effect = effect),
                 )
                 .help(if effect.reacts_to_typing() {
                     "Lights up as you type"
@@ -298,7 +284,9 @@ fn bars(b: Bars, caption: El, colour: impl Fn(f32) -> Option<Color>, p: Palette)
                 .grow(1.0)
                 .h(20.0)
                 .items_center()
-                .on_press(widgets::press(move |s: &mut State| change(s, |l| set(l, level))))
+                .on_press(widgets::press(move |s: &mut State| {
+                    s.change_lighting(|l| set(l, level))
+                }))
                 .child(bar)
         }))
         .child(
@@ -347,7 +335,9 @@ fn controls(l: &Lighting, tone: Tone, p: Palette) -> El {
             .label("Off")
             .checked(off)
             .color(if off { p.text } else { p.muted })
-            .on_press(widgets::press(|s: &mut State| change(s, |l| l.brightness = 0))),
+            .on_press(widgets::press(|s: &mut State| {
+                s.change_lighting(|l| l.brightness = 0)
+            })),
         |t| tone.at(t),
         p,
     );
@@ -372,7 +362,7 @@ fn controls(l: &Lighting, tone: Tone, p: Palette) -> El {
         .min_w(0.0)
         .gap(22.0)
         .child(line("brightness-row", "Brightness", brightness, p))
-        .child(line("speed-row", "Speed", speed, p))
+        .children(l.effect.moves().then(|| line("speed-row", "Speed", speed, p)))
         .children((!directions.is_empty()).then(|| {
             line(
                 "direction-row",
@@ -395,7 +385,7 @@ fn controls(l: &Lighting, tone: Tone, p: Palette) -> El {
                             .pb(3.0)
                             .border_sides([0.0, 0.0, 1.0, 0.0], if on { p.text } else { Color::TRANSPARENT })
                             .on_press(widgets::press(move |s: &mut State| {
-                                change(s, |l| l.direction = Some(d))
+                                s.change_lighting(|l| l.direction = Some(d))
                             }))
                             .child(
                                 text(format!("{} {}", arrow(d), d.label().to_uppercase()))
@@ -433,7 +423,7 @@ fn colours(l: &Lighting, p: Palette) -> El {
     };
     let pressable = |el: El, f: Box<dyn Fn(&mut Lighting)>| {
         if usable {
-            el.on_press(widgets::press(move |s: &mut State| change(s, |l| f(l))))
+            el.on_press(widgets::press(move |s: &mut State| s.change_lighting(|l| f(l))))
         } else {
             el
         }

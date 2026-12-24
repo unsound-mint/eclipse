@@ -166,7 +166,7 @@ fn scene_lighting(s: &mut State) {
             brightness: 3,
             speed: 1,
             direction: Some(Direction::Right),
-            rainbow: false,
+            rainbow: true,
             color: Rgb::new(255, 190, 0),
         };
         let debounce = snapshot.timing.debounce_ms;

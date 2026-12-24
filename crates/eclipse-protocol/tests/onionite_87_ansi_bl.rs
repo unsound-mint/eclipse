@@ -198,3 +198,18 @@ fn a_per_key_profile_names_its_colour_slot_in_byte_fifty_two() {
     };
     assert_eq!(per_key.with_lighting(&solid, 5).colour_slot(), None);
 }
+
+#[test]
+fn choosing_per_key_names_a_design_and_leaves_the_bytes_it_shares_with_wave() {
+    let settings = reply("p2", &Request::ReadSettings(profile(2))).profile_settings();
+    let mut expected = settings.write_payload();
+    let per_key = Lighting {
+        effect: Effect::PER_KEY,
+        brightness: 3,
+        ..settings.lighting()
+    };
+    let written = settings.with_lighting(&per_key, expected[85]);
+    (expected[8], expected[23], expected[52], expected[82]) = (14, 3, 1, 8);
+    assert_eq!(written.write_payload(), expected);
+    assert_eq!(written.colour_slot(), ColourSlot::new(1));
+}
