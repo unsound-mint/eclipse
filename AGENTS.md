@@ -54,6 +54,7 @@ The scenes are `keys`, `live-test`, `key-search`, `fn-layer`, `lighting`, `per-k
 | finding, downloading and installing a new version of Eclipse | `apps/eclipse/src/updater.rs`; the signed manifest in `xtask/src/update.rs` |
 | a flag that changes the keyboard from a terminal | `apps/eclipse/src/command.rs` |
 | what desktop bars read about the keyboard on Linux | `apps/eclipse/src/status.rs` |
+| getting permission to open the keyboard on Linux | `apps/eclipse/src/access.rs` |
 | the desktop entry, tray icon and udev rule on Linux | `apps/eclipse/linux/`, installed by `linux_bundle` in `xtask`; the Arch package in `packaging/arch/` |
 | starting at login | `apps/eclipse/src/login.rs`, and the bundle in `xtask` |
 | a UI state worth a picture | a scene in `apps/eclipse/src/main.rs` and its name in `xtask/src/main.rs` |

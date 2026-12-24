@@ -18,7 +18,7 @@ Errors go to `eclipse.log` in the same folder, one line each with a UTC timestam
 
 ## Linux
 
-Linux gives a normal account no access to the keyboard's settings interface until a udev rule allows it. Without the rule Eclipse says **Linux is hiding the keyboard.** and offers the command that adds it. The rule is `apps/eclipse/linux/70-eclipse.rules`; it uses `uaccess`, so it covers whoever sits at the computer and nobody else.
+Linux gives a normal account no access to the keyboard's settings interface until a udev rule allows it. Without the rule Eclipse says **Linux is hiding the keyboard.** and offers **Allow access**, which adds it through `pkexec`: the system asks for the password, and Eclipse itself never runs as root. **Copy command** is for a desktop without a polkit agent. The rule is `apps/eclipse/linux/70-eclipse.rules`; it uses `uaccess`, so it covers whoever sits at the computer and nobody else.
 
 To build, install a C toolchain, `pkg-config`, and the development files of libudev, libxkbcommon and Wayland. `cargo xtask bundle` puts a release build, the desktop entry, the icons and the rule under `target/bundle/eclipse-panel/usr`, laid out for `/`. `makepkg -si` in `packaging/arch/` does the same as an Arch package. The installed program is `eclipse-panel`, because `eclipse` is the name of the Java IDE.
 

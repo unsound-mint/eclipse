@@ -1,3 +1,4 @@
+mod access;
 mod command;
 mod device;
 mod labels;

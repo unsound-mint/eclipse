@@ -8,6 +8,7 @@ use eclipse_protocol::{
 };
 use rune::{AppHandle, LocalTime, TextEdit, Tray};
 
+use crate::access::Access;
 use crate::command::Change;
 use crate::device::{Event, Worker, Write};
 use crate::login::Login;
@@ -307,6 +308,7 @@ pub struct State {
     pub selecting: Option<Profile>,
     pub designs: BTreeMap<Profile, ColourSlot>,
     pub login: Login,
+    pub access: Access,
 }
 
 impl std::fmt::Debug for State {
@@ -355,6 +357,7 @@ impl State {
             selecting: None,
             designs: BTreeMap::new(),
             login: Login::default(),
+            access: Access::default(),
         }
     }
 
@@ -684,6 +687,7 @@ impl State {
             Event::Unavailable(reason) => self.leave_keyboard(Link::Failed(reason)),
             Event::Connected(snapshot) => {
                 self.link = Link::Connected;
+                self.access = Access::default();
                 self.editing = snapshot.active.unwrap_or(FIRST_PROFILE);
                 self.snapshot = Some(*snapshot);
                 self.lost = None;
@@ -781,6 +785,9 @@ impl State {
         if matches!(self.dialog, Some(Dialog::Profile { .. } | Dialog::ProfileMenu)) {
             self.close_dialog();
         }
+        if self.reveal == Some(Reveal::Copied) && !matches!(link, Link::NotAllowed(_)) {
+            self.reveal = None;
+        }
         self.link = link;
         self.selecting = None;
         self.notice = None;
@@ -809,6 +816,18 @@ mod tests {
 
     fn fixture_snapshot() -> Box<Snapshot> {
         Box::new(crate::fixture_snapshot(crate::FIXTURE_MODEL).unwrap_or_else(|| panic!("fixture snapshot")))
+    }
+
+    #[test]
+    fn the_copied_line_goes_when_the_keyboard_is_unplugged() {
+        let mut s = state();
+        let refused = || Event::NotAllowed("/dev/hidraw0: permission denied".into());
+        s.apply(refused());
+        s.reveal = Some(Reveal::Copied);
+        s.apply(refused());
+        assert_eq!(s.reveal, Some(Reveal::Copied));
+        s.apply(Event::Searching);
+        assert_eq!(s.reveal, None);
     }
 
     #[test]
