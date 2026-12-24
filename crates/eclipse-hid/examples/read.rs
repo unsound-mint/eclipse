@@ -1,7 +1,7 @@
 use std::process::ExitCode;
 
 use eclipse_hid::{Bus, Port, Transport};
-use eclipse_protocol::{KEYS, Layer, Profile, Request};
+use eclipse_protocol::{KEYS, Layer, Profile, Request, factory_keymap};
 
 #[allow(clippy::print_stdout)]
 fn main() -> ExitCode {
@@ -40,12 +40,13 @@ fn main() -> ExitCode {
             println!("profile {}: {:?}", profile.number(), lighting);
             for layer in Layer::ALL {
                 let keymap = keyboard.send(&Request::ReadKeymap(profile, layer))?.keymap();
+                let factory = factory_keymap(layer, &keymap);
                 let remapped: Vec<String> = KEYS
                     .iter()
+                    .filter(|k| keymap.action(k.slot) != factory.action(k.slot))
                     .filter_map(|k| keymap.action(k.slot).map(|a| format!("{}={a:?}", k.id)))
-                    .filter(|s| layer == Layer::Fn || !s.contains("Key("))
                     .collect();
-                println!("  {layer:?}: {}", remapped.join(" "));
+                println!("  {layer:?}, changed from the factory: {}", remapped.join(" "));
             }
         }
         Ok(())

@@ -3,7 +3,7 @@ import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const BLOCK_MESSAGE =
-  "Blocked: this git command bypasses the Git hooks (--no-verify, commit -n, HUSKY=0, VP_GIT_HOOKS=0, VITE_GIT_HOOKS=0 or core.hooksPath). Run it without the bypass and fix whatever the hook reports. See AGENTS.md, Stop rules.";
+  "Blocked: this git command bypasses the Git hooks (--no-verify, commit -n, HUSKY=0, VP_GIT_HOOKS=0, VITE_GIT_HOOKS=0 or core.hooksPath). Run it without the bypass and fix whatever the hook reports. See AGENTS.md, Never.";
 
 const SEPARATORS = new Set([";", "&&", "||", "|", "&", "\n", "(", ")"]);
 const PREFIX_COMMANDS = new Set([

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Eclipse
+GenericName=Keyboard Settings
+Comment=Remap keys, set the lighting and switch profiles on a Dark Project keyboard
+Exec=eclipse-panel
+Icon=dev.eclipse-panel.app
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=keyboard;remap;rgb;lighting;profile;dark project;onionite;fuji;
+StartupNotify=true
+StartupWMClass=dev.eclipse-panel.app

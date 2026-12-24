@@ -1,12 +1,14 @@
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::fmt;
+use std::fs::OpenOptions;
+use std::io::ErrorKind;
 use std::thread;
 use std::time::Duration;
 
 use eclipse_protocol::{
     CONFIG_USAGE_PAGE, Model, PAYLOAD_LEN, PRODUCT_IDS, REPORT_ID, Reply, ReplyError, Request, VENDOR_ID,
 };
-use hidapi::{HidApi, HidDevice, HidError};
+use hidapi::{DeviceInfo, HidApi, HidDevice, HidError};
 
 const REPORT_LEN: usize = PAYLOAD_LEN + 1;
 const FIRST_WAIT: Duration = Duration::from_millis(20);
@@ -18,6 +20,7 @@ pub enum Error {
     Hid(HidError),
     Reply(ReplyError),
     NotConnected,
+    NotAllowed(String),
 }
 
 impl fmt::Display for Error {
@@ -26,6 +29,7 @@ impl fmt::Display for Error {
             Error::Hid(e) => write!(f, "HID: {e}"),
             Error::Reply(e) => write!(f, "{e}"),
             Error::NotConnected => write!(f, "the keyboard is not connected"),
+            Error::NotAllowed(path) => write!(f, "{path}: permission denied"),
         }
     }
 }
@@ -68,6 +72,21 @@ impl Bus {
     }
 }
 
+impl Bus {
+    fn keyboard(&self, info: &DeviceInfo) -> Result<Keyboard, Error> {
+        let path = info.path().to_owned();
+        let product_string = info.product_string().unwrap_or_default().to_owned();
+        let model = Model::find(info.product_id(), &product_string);
+        let device = self.api.open_path(&path).map_err(|e| refused(&path, e))?;
+        Ok(Keyboard {
+            device,
+            path,
+            product_string,
+            model,
+        })
+    }
+}
+
 impl Port for Bus {
     type Transport = Keyboard;
 
@@ -76,23 +95,28 @@ impl Port for Bus {
         for product_id in PRODUCT_IDS {
             self.api.add_devices(VENDOR_ID, product_id)?;
         }
-        let Some(info) = self
+        let mut problem = None;
+        for info in self
             .api
             .device_list()
-            .find(|d| d.usage_page() == CONFIG_USAGE_PAGE)
-        else {
-            return Ok(None);
-        };
-        let path = info.path().to_owned();
-        let product_string = info.product_string().unwrap_or_default().to_owned();
-        let model = Model::find(info.product_id(), &product_string);
-        let device = self.api.open_path(&path)?;
-        Ok(Some(Keyboard {
-            device,
-            path,
-            product_string,
-            model,
-        }))
+            .filter(|d| d.usage_page() == CONFIG_USAGE_PAGE)
+        {
+            match self.keyboard(info) {
+                Ok(keyboard) => return Ok(Some(keyboard)),
+                Err(e) => problem = problem.or(Some(e)),
+            }
+        }
+        problem.map_or(Ok(None), Err)
+    }
+}
+
+fn refused(path: &CStr, error: HidError) -> Error {
+    let path = path.to_string_lossy();
+    match OpenOptions::new().read(true).write(true).open(&*path) {
+        Err(e) if cfg!(target_os = "linux") && e.kind() == ErrorKind::PermissionDenied => {
+            Error::NotAllowed(path.into_owned())
+        }
+        _ => Error::Hid(error),
     }
 }
 

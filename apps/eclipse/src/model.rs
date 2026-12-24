@@ -3,14 +3,18 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use eclipse_protocol::{
-    Action, ColourSlot, Keymap, Layer, Layout, Model, PerKeyColours, Profile, ProfileSettings, Recording,
-    Request, Timing, factory_keymap,
+    Action, ColourSlot, Effect, Keymap, Layer, Layout, Lighting, Model, PerKeyColours, Profile,
+    ProfileSettings, Recording, Request, Timing, factory_keymap,
 };
 use rune::{AppHandle, LocalTime, TextEdit, Tray};
 
+use crate::access::Access;
+use crate::command::Change;
 use crate::device::{Event, Worker, Write};
+use crate::login::Login;
 use crate::presets;
 use crate::settings::{Role, Settings};
+use crate::status::StatusFile;
 use crate::tester::Tester;
 use crate::updater::{Update, Updater};
 
@@ -19,6 +23,7 @@ pub enum Link {
     Searching,
     Connected,
     Failed(String),
+    NotAllowed(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +36,7 @@ pub struct Lost {
 pub enum Reveal {
     Hints,
     Details,
+    Copied,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -223,6 +229,57 @@ pub enum Saving {
     Failed(String),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Record {
+    Keymap(Profile, bool),
+    Settings(Profile),
+}
+
+impl Record {
+    fn keymap(profile: Profile, layer: Layer) -> Record {
+        Record::Keymap(profile, layer == Layer::Fn)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Writes {
+    newest: BTreeMap<Record, u64>,
+    failed: BTreeMap<Record, String>,
+    interrupted: Option<String>,
+}
+
+impl Writes {
+    fn sent(&mut self, record: Record, revision: u64) {
+        self.newest.insert(record, revision);
+    }
+
+    fn overtaken(&self, record: Record, revision: u64) -> bool {
+        self.newest.get(&record).is_some_and(|newest| *newest > revision)
+    }
+
+    fn answered(&mut self, record: Record, problem: Option<String>) {
+        self.newest.remove(&record);
+        match problem {
+            Some(problem) => self.failed.insert(record, problem),
+            None => self.failed.remove(&record),
+        };
+    }
+
+    fn reconnected(&mut self) -> Saving {
+        self.newest.clear();
+        self.failed.clear();
+        self.interrupted.take().map_or(Saving::Idle, Saving::Failed)
+    }
+
+    fn saving(&self) -> Saving {
+        match self.failed.values().next() {
+            Some(problem) => Saving::Failed(problem.clone()),
+            None if self.newest.is_empty() => Saving::Saved,
+            None => Saving::Writing,
+        }
+    }
+}
+
 pub struct State {
     pub link: Link,
     pub snapshot: Option<Snapshot>,
@@ -235,6 +292,7 @@ pub struct State {
     pub selected: Option<usize>,
     pub group: Group,
     pub saving: Saving,
+    pub writes: Writes,
     pub notice: Option<String>,
     pub per_key: BTreeMap<(Profile, ColourSlot), PerKey>,
     pub tester: Tester,
@@ -245,6 +303,12 @@ pub struct State {
     pub app: Option<AppHandle<State>>,
     pub tray: Arc<Mutex<Option<Tray>>>,
     pub updater: Updater,
+    pub status: StatusFile,
+    pub waiting: Option<Change>,
+    pub selecting: Option<Profile>,
+    pub designs: BTreeMap<Profile, ColourSlot>,
+    pub login: Login,
+    pub access: Access,
 }
 
 impl std::fmt::Debug for State {
@@ -277,6 +341,7 @@ impl State {
             selected: None,
             group: Group::Modifiers,
             saving: Saving::Idle,
+            writes: Writes::default(),
             notice: None,
             per_key: BTreeMap::new(),
             tester: Tester::default(),
@@ -287,7 +352,33 @@ impl State {
             app: None,
             tray: Arc::new(Mutex::new(None)),
             updater: Updater::showing(Update::Off),
+            status: StatusFile::default(),
+            waiting: None,
+            selecting: None,
+            designs: BTreeMap::new(),
+            login: Login::default(),
+            access: Access::default(),
         }
+    }
+
+    pub fn publish(&mut self) {
+        crate::tray::refresh(self);
+        let status = crate::status::describe(self);
+        self.status.show(status);
+    }
+
+    pub fn obey(&mut self, change: Change) {
+        if self.writable() {
+            change.apply(self);
+        } else if self.snapshot.is_some() {
+            crate::log::line("Ignored a command: Eclipse does not change this keyboard");
+        } else {
+            self.waiting.get_or_insert_default().take_over(change);
+        }
+    }
+
+    pub fn profile_to_light(&self) -> Option<Profile> {
+        self.selecting.or_else(|| self.active())
     }
 
     pub fn keymap(&self) -> Option<&Keymap> {
@@ -348,9 +439,31 @@ impl State {
 
     fn write_keymap(&mut self, profile: Profile, layer: Layer, keymap: Keymap) {
         if let Some(worker) = &self.worker {
-            self.saving = Saving::Writing;
-            worker.write(Write::Keymap(profile, layer, Box::new(keymap)));
+            let revision = worker.write(Write::Keymap(profile, layer, Box::new(keymap)));
+            self.writes.sent(Record::keymap(profile, layer), revision);
+            self.saving = self.writes.saving();
         }
+    }
+
+    pub fn change_lighting(&mut self, f: impl Fn(&mut Lighting)) {
+        let Some(snapshot) = &self.snapshot else { return };
+        let settings = snapshot.profile(self.editing).settings.clone();
+        let debounce = snapshot.timing.debounce_ms;
+        let mut lighting = settings.lighting();
+        if let Some(design) = settings.colour_slot() {
+            self.designs.insert(self.editing, design);
+        }
+        f(&mut lighting);
+        let directions = lighting.effect.directions();
+        if lighting.direction.is_none_or(|d| !directions.contains(&d)) {
+            lighting.direction = directions.first().copied();
+        }
+        let changed = settings.with_lighting(&lighting, debounce);
+        let changed = match self.designs.get(&self.editing) {
+            Some(design) if lighting.effect == Effect::PER_KEY => changed.with_per_key(*design),
+            _ => changed,
+        };
+        self.write_settings(self.editing, changed);
     }
 
     pub fn write_settings(&mut self, profile: Profile, settings: ProfileSettings) {
@@ -362,8 +475,9 @@ impl State {
         };
         snapshot.profile_mut(profile).settings = settings.clone();
         if let Some(worker) = &self.worker {
-            self.saving = Saving::Writing;
-            worker.write(Write::Settings(profile, Box::new(settings)));
+            let revision = worker.write(Write::Settings(profile, Box::new(settings)));
+            self.writes.sent(Record::Settings(profile), revision);
+            self.saving = self.writes.saving();
         }
     }
 
@@ -373,6 +487,7 @@ impl State {
         }
         if let Some(worker) = &self.worker {
             worker.write(Write::Select(profile));
+            self.selecting = Some(profile);
         }
     }
 
@@ -412,7 +527,7 @@ impl State {
             .set_name(profile, &format!("Profile {}", profile.number()));
         self.use_profile(profile);
         self.edit_profile(profile);
-        crate::tray::refresh(self);
+        self.publish();
     }
 
     pub fn edit_profile(&mut self, profile: Profile) {
@@ -438,7 +553,7 @@ impl State {
 
     pub fn check_for_updates(&mut self) {
         self.updater.check();
-        crate::tray::refresh(self);
+        self.publish();
     }
 
     pub fn install_update(&mut self) {
@@ -451,12 +566,13 @@ impl State {
 
     pub fn open_settings(&mut self) {
         self.dialog = Some(Dialog::Settings);
+        crate::login::refresh(self);
     }
 
     pub fn close_dialog(&mut self) {
         if let Some(Dialog::Profile { profile, name }) = self.dialog.take() {
             self.settings.set_name(profile, &name.text);
-            crate::tray::refresh(self);
+            self.publish();
         }
     }
 
@@ -467,7 +583,7 @@ impl State {
             Some(role)
         };
         self.settings.set_role(profile, next);
-        crate::tray::refresh(self);
+        self.publish();
     }
 
     pub fn set_mac_layout(&mut self, profile: Profile, on: bool) {
@@ -539,7 +655,7 @@ impl State {
         {
             self.use_profile(other);
         }
-        crate::tray::refresh(self);
+        self.publish();
     }
 
     pub fn colour_slot(&self) -> Option<ColourSlot> {
@@ -566,25 +682,26 @@ impl State {
     pub fn apply(&mut self, event: Event) {
         let problem = event.problem();
         match event {
-            Event::Searching => {
-                if matches!(self.dialog, Some(Dialog::Profile { .. } | Dialog::ProfileMenu)) {
-                    self.close_dialog();
-                }
-                self.link = Link::Searching;
-                self.snapshot = None;
-                self.per_key.clear();
-            }
-            Event::Unavailable(reason) => self.link = Link::Failed(reason),
+            Event::Searching => self.leave_keyboard(Link::Searching),
+            Event::NotAllowed(reason) => self.leave_keyboard(Link::NotAllowed(reason)),
+            Event::Unavailable(reason) => self.leave_keyboard(Link::Failed(reason)),
             Event::Connected(snapshot) => {
                 self.link = Link::Connected;
+                self.access = Access::default();
                 self.editing = snapshot.active.unwrap_or(FIRST_PROFILE);
                 self.snapshot = Some(*snapshot);
                 self.lost = None;
                 self.reveal = None;
                 self.notice = None;
+                self.saving = self.writes.reconnected();
+                self.designs.clear();
                 self.per_key.clear();
+                if let Some(change) = self.waiting.take() {
+                    self.obey(change);
+                }
             }
             Event::Lost(reason) => {
+                self.leave_keyboard(Link::Searching);
                 let now = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
@@ -593,9 +710,17 @@ impl State {
                     reason,
                 });
             }
-            Event::Unreadable(_) | Event::BackupFailed(_) => self.notice = problem,
-            Event::WriteRefused(_) => self.saving = problem.map_or(Saving::Idle, Saving::Failed),
+            Event::Unreadable(_) => {
+                self.leave_keyboard(Link::Searching);
+                self.notice = problem;
+            }
+            Event::BackupFailed(_) => self.notice = problem,
+            Event::WriteRefused(_, revision) => {
+                self.writes.newest.retain(|_, newest| *newest != revision);
+                self.saving = problem.map_or(Saving::Idle, Saving::Failed);
+            }
             Event::ActiveProfile(active) => {
+                self.selecting = None;
                 if let Some(snapshot) = self.snapshot.as_mut() {
                     snapshot.active = active;
                 }
@@ -603,24 +728,44 @@ impl State {
                     self.editing = profile;
                 }
             }
+            Event::NotWritten => self.writes.interrupted = problem,
             Event::KeymapStored {
                 profile,
                 layer,
                 keymap,
+                revision,
                 ..
             } => {
+                let record = Record::keymap(profile, layer);
+                if self.writes.overtaken(record, revision) {
+                    return;
+                }
                 if let Some(snapshot) = self.snapshot.as_mut() {
                     *snapshot.profile_mut(profile).keymap_mut(layer) = keymap;
                 }
-                self.saving = problem.map_or(Saving::Saved, Saving::Failed);
+                self.writes.answered(record, problem);
+                self.saving = self.writes.saving();
             }
             Event::SettingsStored {
-                profile, settings, ..
+                profile,
+                settings,
+                revision,
+                ..
+            }
+            | Event::SettingsOvertaken {
+                profile,
+                settings,
+                revision,
             } => {
+                let record = Record::Settings(profile);
+                if self.writes.overtaken(record, revision) {
+                    return;
+                }
                 if let Some(snapshot) = self.snapshot.as_mut() {
                     snapshot.profile_mut(profile).settings = settings;
                 }
-                self.saving = problem.map_or(Saving::Saved, Saving::Failed);
+                self.writes.answered(record, problem);
+                self.saving = self.writes.saving();
             }
             Event::PerKeyColours {
                 profile,
@@ -634,6 +779,20 @@ impl State {
                 self.per_key.insert((profile, slot), read);
             }
         }
+    }
+
+    fn leave_keyboard(&mut self, link: Link) {
+        if matches!(self.dialog, Some(Dialog::Profile { .. } | Dialog::ProfileMenu)) {
+            self.close_dialog();
+        }
+        if self.reveal == Some(Reveal::Copied) && !matches!(link, Link::NotAllowed(_)) {
+            self.reveal = None;
+        }
+        self.link = link;
+        self.selecting = None;
+        self.notice = None;
+        self.snapshot = None;
+        self.per_key.clear();
     }
 
     pub fn toggle(&mut self, reveal: Reveal) {
@@ -657,6 +816,18 @@ mod tests {
 
     fn fixture_snapshot() -> Box<Snapshot> {
         Box::new(crate::fixture_snapshot(crate::FIXTURE_MODEL).unwrap_or_else(|| panic!("fixture snapshot")))
+    }
+
+    #[test]
+    fn the_copied_line_goes_when_the_keyboard_is_unplugged() {
+        let mut s = state();
+        let refused = || Event::NotAllowed("/dev/hidraw0: permission denied".into());
+        s.apply(refused());
+        s.reveal = Some(Reveal::Copied);
+        s.apply(refused());
+        assert_eq!(s.reveal, Some(Reveal::Copied));
+        s.apply(Event::Searching);
+        assert_eq!(s.reveal, None);
     }
 
     #[test]
@@ -720,14 +891,92 @@ mod tests {
             profile: FIRST_PROFILE,
             settings: settings.clone(),
             verified: true,
+            revision: 1,
         });
         assert_eq!(s.saving, Saving::Saved);
         s.apply(Event::SettingsStored {
             profile: FIRST_PROFILE,
             settings,
             verified: false,
+            revision: 2,
         });
         assert!(matches!(s.saving, Saving::Failed(_)));
+    }
+
+    fn stored(layer: Layer, keymap: Keymap, verified: bool, revision: u64) -> Event {
+        Event::KeymapStored {
+            profile: FIRST_PROFILE,
+            layer,
+            keymap,
+            verified,
+            revision,
+        }
+    }
+
+    #[test]
+    fn a_failed_layer_stays_not_saved_until_that_layer_is_stored() {
+        let mut s = connected();
+        let keys = fixture_snapshot().profile(FIRST_PROFILE).clone();
+        s.apply(stored(Layer::Base, keys.base.clone(), false, 1));
+        s.apply(stored(Layer::Fn, keys.fn_layer, true, 2));
+        assert!(matches!(s.saving, Saving::Failed(_)));
+        s.apply(stored(Layer::Base, keys.base, true, 3));
+        assert_eq!(s.saving, Saving::Saved);
+    }
+
+    #[test]
+    fn the_answer_to_an_older_write_does_not_undo_a_newer_edit() {
+        let mut s = connected();
+        let record = Record::keymap(FIRST_PROFILE, Layer::Base);
+        let first = fixture_snapshot().profile(FIRST_PROFILE).base.clone();
+        let mut second = first.clone();
+        assert!(second.set(0, Action::Key(0x04)));
+        if let Some(snapshot) = s.snapshot.as_mut() {
+            snapshot.profile_mut(FIRST_PROFILE).base = second.clone();
+        }
+        s.writes.sent(record, 1);
+        s.writes.sent(record, 2);
+        let base = |s: &State| s.snapshot.as_ref().map(|k| k.profile(FIRST_PROFILE).base.clone());
+        s.apply(stored(Layer::Base, first, true, 1));
+        assert_eq!(base(&s), Some(second.clone()));
+        s.apply(stored(Layer::Base, second.clone(), true, 2));
+        assert_eq!(base(&s), Some(second));
+        assert_eq!(s.saving, Saving::Saved);
+    }
+
+    #[test]
+    fn a_change_cut_off_by_unplugging_is_told_once_the_keyboard_is_back() {
+        let mut s = connected();
+        s.apply(Event::Lost("HID: device disconnected".into()));
+        s.apply(Event::NotWritten);
+        s.apply(Event::Searching);
+        s.apply(Event::Connected(fixture_snapshot()));
+        assert!(matches!(s.saving, Saving::Failed(_)));
+        s.apply(Event::Searching);
+        s.apply(Event::Connected(fixture_snapshot()));
+        assert_eq!(s.saving, Saving::Idle);
+    }
+
+    #[test]
+    fn a_keyboard_that_can_no_longer_be_opened_leaves_nothing_to_edit() {
+        let mut s = connected();
+        s.apply(Event::Lost("HID: device disconnected".into()));
+        assert!(!s.writable());
+        s.apply(Event::Unavailable("HID: no such device".into()));
+        assert!(s.snapshot.is_none());
+        assert!(!s.writable());
+    }
+
+    #[test]
+    fn leaving_per_key_and_coming_back_shows_the_same_design() {
+        let mut s = connected();
+        let third = ColourSlot::ALL[2];
+        let per_key = fixture_snapshot().profile(s.editing).settings.with_per_key(third);
+        s.write_settings(s.editing, per_key);
+        s.change_lighting(|l| l.effect = Effect::SOLID);
+        assert_eq!(s.colour_slot(), None);
+        s.change_lighting(|l| l.effect = Effect::PER_KEY);
+        assert_eq!(s.colour_slot(), Some(third));
     }
 
     #[test]

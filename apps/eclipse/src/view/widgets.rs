@@ -322,6 +322,14 @@ pub fn toggle(key: &str, on: bool, p: Palette, f: impl Fn(&mut State) + 'static)
         )
 }
 
+pub fn only_if(usable: bool, controls: El) -> El {
+    if usable {
+        controls
+    } else {
+        controls.inert().opacity(0.45)
+    }
+}
+
 pub fn dialog(key: &str, title: &str, body: El, p: Palette) -> El {
     let look = theme::dialog();
     el().key("backdrop")

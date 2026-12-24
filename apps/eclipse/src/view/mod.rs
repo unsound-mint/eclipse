@@ -10,7 +10,7 @@ pub mod widgets;
 
 use rune::{Cx, El, HasPopup, ScrollSpec, Spring, col, el, icon, row, text};
 
-use crate::model::{Dialog, Link, Saving, State, Tab};
+use crate::model::{Dialog, Saving, State, Tab};
 use crate::theme::{self, Palette, palette};
 use widgets::{BODY, LABEL, NAME, TAB, WORDMARK};
 
@@ -215,10 +215,8 @@ fn not_saved(s: &State, p: Palette) -> El {
 }
 
 fn notice(s: &State, p: Palette) -> El {
-    let message = match (&s.notice, &s.link) {
-        (Some(message), _) => message.clone(),
-        (None, Link::Failed(why)) => format!("The keyboard could not be opened: {why}"),
-        (None, _) => return row().key("notice"),
+    let Some(message) = s.notice.clone() else {
+        return row().key("notice");
     };
     row()
         .key("notice")

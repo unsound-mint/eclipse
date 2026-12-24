@@ -117,8 +117,12 @@ impl Effect {
         }
     }
 
+    pub fn moves(self) -> bool {
+        self != Self::PER_KEY
+    }
+
     pub fn takes_color(self) -> bool {
-        matches!(self.0, 3 | 4 | 5 | 8 | 9 | 10 | 11 | 12 | 13)
+        matches!(self.0, 0 | 3 | 4 | 5 | 8 | 9 | 10 | 11 | 12 | 13)
     }
 }
 

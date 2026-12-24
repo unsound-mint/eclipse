@@ -125,7 +125,7 @@ pub fn wake(s: &mut State, tx: &mut Tx) {
                 tx.cancel_quit();
             }
             if std::mem::discriminant(s.updater.status()) != before {
-                crate::tray::refresh(s);
+                s.publish();
             }
         }
         Refresh::Same => {}

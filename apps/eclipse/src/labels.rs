@@ -232,7 +232,7 @@ pub fn note(action: Action, role: Role) -> Option<&'static str> {
             "Puts the keyboard back in its Windows mode, the mode Eclipse's layouts assume."
         }
         Action::Raw { kind: 11, .. } => {
-            "Fn + 1, 2, 3 and 4 carry this from the factory. It does not switch profiles on this keyboard."
+            "Fn + 1, 2, 3 and 4 carry this from the factory. What it does is not known yet."
         }
         _ => return None,
     })

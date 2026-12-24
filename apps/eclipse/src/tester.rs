@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 
-use eclipse_protocol::{Action, KEYS, Keymap, key_by_id, usage_by_id};
+use eclipse_protocol::{Action, ConsumerCode, KEYS, Keymap, key_by_id, usage_by_id};
 use rune::{Mods, PhysicalInput, PhysicalKeyCode, Tx};
 
 use crate::model::{State, Tab};
@@ -66,14 +66,38 @@ fn macos_alias(code: &str) -> Option<&'static str> {
     })
 }
 
+fn media_key(name: &str) -> Option<ConsumerCode> {
+    Some(match name {
+        "AudioVolumeMute" => ConsumerCode::MUTE,
+        "AudioVolumeUp" => ConsumerCode::VOLUME_UP,
+        "AudioVolumeDown" => ConsumerCode::VOLUME_DOWN,
+        "MediaPlayPause" => ConsumerCode::PLAY_PAUSE,
+        "MediaStop" => ConsumerCode::STOP,
+        "MediaTrackNext" => ConsumerCode::NEXT,
+        "MediaTrackPrevious" => ConsumerCode::PREVIOUS,
+        "MediaSelect" => ConsumerCode::MEDIA_PLAYER,
+        "BrowserHome" => ConsumerCode::BROWSER_HOME,
+        "LaunchMail" => ConsumerCode::EMAIL,
+        "LaunchApp1" => ConsumerCode::MY_COMPUTER,
+        "LaunchApp2" => ConsumerCode::CALCULATOR,
+        _ => return None,
+    })
+}
+
 pub fn locate(names: &[&str], base: Option<&Keymap>, fn_layer: Option<&Keymap>) -> Vec<usize> {
     let sending = |keymap: Option<&Keymap>| {
         let keymap = keymap?;
-        names.iter().find_map(|name| {
-            let usage = usage_by_id(name)?;
+        let slot_with = |sends: &dyn Fn(Action) -> bool| {
             KEYS.iter()
-                .find(|k| keymap.action(k.slot) == Some(Action::Key(usage.code)))
+                .find(|k| keymap.action(k.slot).is_some_and(sends))
                 .map(|k| k.slot)
+        };
+        names.iter().find_map(|name| {
+            if let Some(media) = media_key(name) {
+                return slot_with(&|action| action == Action::Consumer(media));
+            }
+            let code = usage_by_id(name)?.code;
+            slot_with(&|action| action == Action::Key(code))
         })
     };
     if let Some(slot) = sending(base) {
@@ -111,7 +135,13 @@ fn mods_label(mods: Mods) -> String {
         parts.push(if mac { "⇧" } else { "Shift" });
     }
     if mods.logo {
-        parts.push(if mac { "⌘" } else { "Win" });
+        parts.push(if mac {
+            "⌘"
+        } else if cfg!(target_os = "linux") {
+            "Super"
+        } else {
+            "Win"
+        });
     }
     parts.join(if mac { "" } else { "+" })
 }
@@ -130,7 +160,7 @@ pub fn on_input(s: &mut State, input: &PhysicalInput, tx: &mut Tx) -> bool {
             s.tester.listening = true;
             s.tester
                 .record(code_name(*key), text.clone(), *mods, *pressed, *repeat);
-            !(cfg!(target_os = "macos") && mods.cmd)
+            !mods.cmd && tx.key_fallback().is_none()
         }
         PhysicalInput::Modifiers(_) => false,
         PhysicalInput::FocusLost => {
@@ -186,6 +216,13 @@ mod tests {
             locate(&["Delete"], Some(&base), Some(&fn_layer)),
             vec![slot("Backspace"), slot("Fn")]
         );
+    }
+
+    #[test]
+    fn a_media_key_lights_the_slot_that_sends_it() {
+        let mut base = keymap(&[("KeyA", 0x04)]);
+        base.set(slot("F12"), Action::Consumer(ConsumerCode::VOLUME_UP));
+        assert_eq!(locate(&["AudioVolumeUp"], Some(&base), None), vec![slot("F12")]);
     }
 
     #[test]

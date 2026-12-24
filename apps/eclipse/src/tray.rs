@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use eclipse_protocol::Profile;
@@ -9,11 +10,37 @@ use crate::updater::Update;
 
 pub type Slot = Arc<Mutex<Option<Tray>>>;
 
+pub const TRAY: &str = if cfg!(target_os = "macos") {
+    "menu bar"
+} else {
+    "system tray"
+};
+
+const ICON_NAME: &str = "dev.eclipse-panel.app-symbolic";
+
+fn icon_is_installed() -> bool {
+    let file = format!("icons/hicolor/symbolic/apps/{ICON_NAME}.svg");
+    let own = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|home| home.join(".local/share")));
+    let shared = std::env::var_os("XDG_DATA_DIRS")
+        .filter(|dirs| !dirs.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    own.into_iter()
+        .chain(std::env::split_paths(&shared))
+        .any(|dir| dir.join(&file).is_file())
+}
+
 pub fn install(app: AppHandle<State>) -> Slot {
     let slot: Slot = Arc::new(Mutex::new(None));
     let spec = TraySpec::new(APP_ID, "Eclipse", icon())
         .tooltip("Eclipse")
         .menu(menu(None, &[], false, &Update::Off));
+    let spec = if cfg!(target_os = "linux") && icon_is_installed() {
+        spec.icon_name(ICON_NAME)
+    } else {
+        spec
+    };
     let on_event = move |event: TrayEvent| match event {
         TrayEvent::Activate { token: Some(token) } => app.activate(token),
         TrayEvent::Activate { token: None } => app.open(),
@@ -36,7 +63,7 @@ pub fn install(app: AppHandle<State>) -> Slot {
     };
     match Tray::new(spec, on_event) {
         Ok(tray) => *lock(&slot) = Some(tray),
-        Err(e) => crate::log::line(&format!("No menu bar icon: {e}")),
+        Err(e) => crate::log::line(&format!("No {TRAY} icon: {e}")),
     }
     slot
 }
@@ -107,6 +134,7 @@ fn update_item(update: &Update) -> Option<TrayItem> {
 
 fn icon() -> TrayIcon {
     const SIZE: u32 = 44;
+    const INK: u8 = if cfg!(target_os = "linux") { 170 } else { 0 };
     let mut pixels = vec![0u8; (SIZE * SIZE * 4) as usize];
     let body = |x: f32, y: f32| rounded_box(x - 22.0, y - 22.0, 18.0, 11.0, 4.0);
     for y in 0..SIZE {
@@ -116,7 +144,7 @@ fn icon() -> TrayIcon {
             let keys = key_dots(fx, fy);
             let alpha = (outline.max(keys) * 255.0).round() as u8;
             let i = ((y * SIZE + x) * 4) as usize;
-            pixels[i..i + 4].copy_from_slice(&[0, 0, 0, alpha]);
+            pixels[i..i + 4].copy_from_slice(&[INK, INK, INK, alpha]);
         }
     }
     TrayIcon::rgba(SIZE, SIZE, pixels).template(true)

@@ -1,0 +1,32 @@
+pkgname=eclipse-panel-git
+pkgver=0.1.3.r0.g0000000
+pkgrel=1
+pkgdesc='Keyboard software for Dark Project keyboards: remap keys, set the lighting, switch profiles'
+arch=(x86_64 aarch64)
+url='https://github.com/patryksztuczka/eclipse'
+license=(MIT OFL-1.1)
+depends=(gcc-libs glibc systemd-libs libxkbcommon wayland fontconfig hicolor-icon-theme)
+makedepends=(git rustup)
+optdepends=('vulkan-driver: draw the window on the GPU')
+provides=(eclipse-panel)
+conflicts=(eclipse-panel)
+options=(!lto !debug)
+install=eclipse-panel.install
+source=("eclipse-panel::git+file://${startdir%/packaging/arch}")
+sha256sums=(SKIP)
+
+pkgver() {
+  cd eclipse-panel
+  printf '%s.r%s.g%s' \
+    "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" \
+    "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+build() {
+  cd eclipse-panel
+  CARGO_TARGET_DIR=target cargo xtask bundle
+}
+
+package() {
+  cp -r eclipse-panel/target/bundle/eclipse-panel/usr "$pkgdir/"
+}

@@ -37,12 +37,12 @@ fn a_known_name_on_the_other_product_is_not_found() {
 }
 
 #[test]
-fn only_the_owners_keyboard_is_checked() {
+fn only_keyboards_with_a_recording_are_checked() {
     let checked: Vec<&str> = MODELS
         .iter()
         .filter(|m| m.checked)
         .map(|m| m.hardware_name)
         .collect();
-    assert_eq!(checked, ["DPKB_ONIONITE_87_ANSI_BL"]);
+    assert_eq!(checked, ["DPKB_ONIONITE_87_ANSI_BL", "DPKB_FUJI_87_ANSI_UA"]);
     assert!(MODELS.iter().all(|m| PRODUCT_IDS.contains(&m.product_id)));
 }

@@ -61,9 +61,7 @@ impl Simulator {
                 Reply::echo(request, request.encode())
             }
             Request::WriteSettings(settings) => {
-                if let Some(profile) = Profile::new(settings.profile_number()) {
-                    self.settings[profile.index()] = (**settings).clone();
-                }
+                self.settings[self.active.index()] = settings.stored_in(self.active);
                 Reply::echo(request, request.encode())
             }
             Request::WriteKeymap(profile, Layer::Base, keymap) => {

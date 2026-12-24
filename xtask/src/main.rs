@@ -3,7 +3,7 @@ use std::process::{Command, ExitCode};
 
 mod update;
 
-const SCENES: [&str; 14] = [
+const SCENES: [&str; 15] = [
     "keys",
     "live-test",
     "key-search",
@@ -18,6 +18,7 @@ const SCENES: [&str; 14] = [
     "searching",
     "lost",
     "unavailable",
+    "not-allowed",
 ];
 
 fn main() -> ExitCode {
@@ -141,7 +142,8 @@ fn comments(root: &Path) -> Result<(), String> {
 }
 
 fn setup(root: &Path) -> Result<(), String> {
-    let hooks = root.join(".git").join("hooks");
+    let git = output("git", &["-C", text(root)?, "rev-parse", "--git-common-dir"])?;
+    let hooks = root.join(git.trim()).join("hooks");
     std::fs::create_dir_all(&hooks).map_err(|e| e.to_string())?;
     write_hook(
         &hooks.join("commit-msg"),
@@ -236,7 +238,7 @@ fn macos_only(task: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "{task} builds a macOS .app; on other platforms run target/release/eclipse"
+            "{task} builds a macOS .app; on Windows run target/release/eclipse"
         ))
     }
 }
@@ -330,7 +332,70 @@ fn app_icon(root: &Path, resources: &Path) -> Result<(), String> {
     )
 }
 
+const LINUX_FILES: [(&str, &str); 6] = [
+    (
+        "apps/eclipse/linux/dev.eclipse-panel.app.desktop",
+        "usr/share/applications/dev.eclipse-panel.app.desktop",
+    ),
+    (
+        "apps/eclipse/linux/dev.eclipse-panel.app-symbolic.svg",
+        "usr/share/icons/hicolor/symbolic/apps/dev.eclipse-panel.app-symbolic.svg",
+    ),
+    (
+        "docs/user/icon.png",
+        "usr/share/icons/hicolor/256x256/apps/dev.eclipse-panel.app.png",
+    ),
+    (
+        "apps/eclipse/linux/70-eclipse.rules",
+        "usr/lib/udev/rules.d/70-eclipse.rules",
+    ),
+    ("LICENSE", "usr/share/licenses/eclipse-panel/LICENSE"),
+    (
+        "apps/eclipse/assets/fonts/OFL.txt",
+        "usr/share/licenses/eclipse-panel/OFL.txt",
+    ),
+];
+
+fn linux_bundle(root: &Path) -> Result<(), String> {
+    let bundle = root.join("target").join("bundle");
+    let tree = bundle.join("eclipse-panel");
+    if tree.exists() {
+        std::fs::remove_dir_all(&tree).map_err(|e| format!("{}: {e}", tree.display()))?;
+    }
+    let program = ("target/release/eclipse", "usr/bin/eclipse-panel");
+    for (from, to) in std::iter::once(program).chain(LINUX_FILES) {
+        let (from, to) = (root.join(from), tree.join(to));
+        if let Some(folder) = to.parent() {
+            std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        }
+        std::fs::copy(&from, &to).map_err(|e| format!("{}: {e}", from.display()))?;
+    }
+    let archive = bundle.join(format!(
+        "eclipse-panel-{}-linux-{}.tar.gz",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::ARCH
+    ));
+    run(
+        "tar",
+        &[
+            "--owner=0",
+            "--group=0",
+            "-czf",
+            text(&archive)?,
+            "-C",
+            text(&tree)?,
+            "usr",
+        ],
+    )?;
+    eprintln!("xtask: {} and {}", tree.display(), archive.display());
+    Ok(())
+}
+
 fn bundle(root: &Path) -> Result<(), String> {
+    if cfg!(target_os = "linux") {
+        cargo(root, &["build", "--release", "--locked", "-p", "eclipse"])?;
+        return linux_bundle(root);
+    }
     macos_only("bundle")?;
     cargo(root, &["build", "--release", "--locked", "-p", "eclipse"])?;
     let app = assemble(root, &root.join("target/release/eclipse"))?;

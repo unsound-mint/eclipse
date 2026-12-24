@@ -1,7 +1,8 @@
 use std::f32::consts::PI;
 
-use rune::{Align, Color, El, TextStyle, col, el, row, text};
+use rune::{Align, Color, El, LiveRegion, TextStyle, Tx, col, el, row, text};
 
+use crate::access::{self, Access};
 use crate::model::{Link, Lost, Reveal, State};
 use crate::theme::{self, Palette};
 use crate::view::keyboard::{self, Board};
@@ -25,6 +26,7 @@ const CASE_BELOW_WINDOW: f32 = 26.0;
 const UMBRA: f32 = 300.0;
 const DIMMED: f32 = 0.55;
 const REVEALED: &str = "revealed";
+const COPIED: &str = "Copied. Paste it into a terminal and press Enter. It asks for your password, then Eclipse connects by itself.";
 
 const STARS: [(f32, f32, f32, f32); 62] = [
     (579.0, 313.0, 0.8, 0.33),
@@ -124,11 +126,15 @@ enum Dark<'a> {
     Searching,
     Lost(&'a Lost),
     Unreachable(&'a str),
+    NotAllowed,
+    Allowed,
 }
 
 fn dark(s: &State) -> Dark<'_> {
     match (&s.link, &s.lost) {
         (Link::Failed(why), _) => Dark::Unreachable(why),
+        (Link::NotAllowed(_), _) if s.access == Access::Allowed => Dark::Allowed,
+        (Link::NotAllowed(_), _) => Dark::NotAllowed,
         (_, Some(lost)) => Dark::Lost(lost),
         _ => Dark::Searching,
     }
@@ -241,6 +247,14 @@ fn message(s: &State, dark: &Dark, p: Palette) -> El {
             "Eclipse cannot reach USB devices.",
             "Quit Eclipse and open it again. If that does not help, restart the computer.",
         ),
+        Dark::NotAllowed => (
+            "Linux is hiding the keyboard.",
+            "Your account may not use it yet. Click Allow access, and Linux asks for an administrator password so that Eclipse can add one small file that allows it.",
+        ),
+        Dark::Allowed => (
+            "Access is allowed.",
+            "Eclipse connects in a moment. If it does not, unplug the keyboard and plug it back in. If that does not help, restart the computer.",
+        ),
     };
     col()
         .key("message")
@@ -292,8 +306,27 @@ fn links(s: &State, dark: &Dark, p: Palette) -> Option<El> {
                     p,
                 )),
         ),
-        Dark::Unreachable(_) => None,
+        Dark::NotAllowed => Some(ways_in(s, p)),
+        Dark::Unreachable(_) | Dark::Allowed => None,
     }
+}
+
+fn ways_in(s: &State, p: Palette) -> El {
+    let copy = widgets::button("copy-command", "Copy command", false, p, |_: &mut State| {}).on_press(
+        |s: &mut State, tx: &mut Tx| {
+            tx.copy(access::terminal_command());
+            tx.announce(COPIED, LiveRegion::Polite);
+            s.reveal = Some(Reveal::Copied);
+        },
+    );
+    let allow = widgets::button("allow-access", "Allow access", true, p, access::allow);
+    row()
+        .key("links")
+        .pt(8.0)
+        .pb(4.0)
+        .gap(10.0)
+        .child(widgets::only_if(s.access != Access::Asking, allow))
+        .child(copy)
 }
 
 fn disclosure(s: &State, key: &str, words: &str, reveal: Reveal, ink: Color, rule: Color, p: Palette) -> El {
@@ -312,6 +345,8 @@ fn disclosure(s: &State, key: &str, words: &str, reveal: Reveal, ink: Color, rul
 
 fn revealed(s: &State, dark: &Dark, p: Palette) -> Option<El> {
     match (dark, s.reveal) {
+        (Dark::NotAllowed, Some(Reveal::Copied)) => Some(line(REVEALED, None, COPIED, p)),
+        (Dark::NotAllowed, _) => Some(line(REVEALED, None, s.access.message(), p)),
         (Dark::Unreachable(why), _) => Some(line(REVEALED, None, why, p)),
         (Dark::Lost(lost), Some(Reveal::Details)) => Some(line(
             REVEALED,
@@ -337,6 +372,7 @@ fn line(key: &str, time: Option<String>, reason: &str, p: Palette) -> El {
                 .max_w(TEXT_WIDTH)
                 .font(DETAIL)
                 .color(p.muted)
+                .align(Align::Center)
                 .wrap(),
         )
 }

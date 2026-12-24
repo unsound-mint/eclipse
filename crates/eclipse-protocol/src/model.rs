@@ -139,7 +139,10 @@ pub static MODELS: [Model; 31] = [
     model("DPKB_DELTA_87_ANSI", "Delta 87 ANSI", WIRED, Layout::Ansi87),
     model("DPKB_DELTA_87._ANSI", "Delta 87 ANSI", WIRED, Layout::Ansi87),
     model("DPKB_FUJI_87_ANSI", "Fuji 87 ANSI", WIRED, Layout::Ansi87),
-    model("DPKB_FUJI_87_ANSI_UA", "Fuji 87 ANSI UA", WIRED, Layout::Ansi87),
+    Model {
+        checked: true,
+        ..model("DPKB_FUJI_87_ANSI_UA", "Fuji 87 ANSI UA", WIRED, Layout::Ansi87)
+    },
     model("DPKB_FUJI_87_ISO", "Fuji 87 ISO", WIRED, Layout::Iso87),
     model("DPKB_FUJI_87_ISO_FR", "Fuji 87 ISO FR", WIRED, Layout::Iso87),
 ];

@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use eclipse_protocol::{Model, Reply, Request, Simulator};
+use eclipse_protocol::{Model, Profile, Reply, Request, Simulator};
 
 use crate::{Error, Port, Transport};
 
@@ -11,6 +11,7 @@ struct Keyboard {
     plugged_in: Option<u64>,
     connections: u64,
     ignore_next_write: bool,
+    forbidden: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -20,7 +21,17 @@ pub struct SimulatedPort {
 
 #[derive(Debug)]
 pub struct Frozen<'a> {
-    _keyboard: MutexGuard<'a, Keyboard>,
+    keyboard: MutexGuard<'a, Keyboard>,
+}
+
+impl Frozen<'_> {
+    pub fn unplug(mut self) {
+        self.keyboard.plugged_in = None;
+    }
+
+    pub fn select(mut self, profile: Profile) {
+        self.keyboard.simulator.answer(&Request::SelectProfile(profile));
+    }
 }
 
 impl SimulatedPort {
@@ -32,6 +43,7 @@ impl SimulatedPort {
                 plugged_in: Some(0),
                 connections: 0,
                 ignore_next_write: false,
+                forbidden: false,
             })),
         }
     }
@@ -50,9 +62,13 @@ impl SimulatedPort {
         self.lock().ignore_next_write = true;
     }
 
+    pub fn forbid(&self, forbidden: bool) {
+        self.lock().forbidden = forbidden;
+    }
+
     pub fn freeze(&self) -> Frozen<'_> {
         Frozen {
-            _keyboard: self.lock(),
+            keyboard: self.lock(),
         }
     }
 
@@ -66,6 +82,9 @@ impl Port for SimulatedPort {
 
     fn open(&mut self) -> Result<Option<SimulatedKeyboard>, Error> {
         let keyboard = self.lock();
+        if keyboard.forbidden && keyboard.plugged_in.is_some() {
+            return Err(Error::NotAllowed("/dev/hidraw0".to_owned()));
+        }
         Ok(keyboard.plugged_in.map(|connection| SimulatedKeyboard {
             keyboard: Arc::clone(&self.keyboard),
             connection,

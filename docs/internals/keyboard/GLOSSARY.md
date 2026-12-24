@@ -26,7 +26,7 @@ The words the code uses for a Dark Project keyboard and its configuration. Code 
 - **Repeat mode**: how a key that plays a Macro repeats it: once, a set number of times, on and off with each press, or for as long as the key is held. Each Slot of each Layer has one.
 - **Snap tap**: a Profile's on/off switch and its list of up to 40 key pairs, each with a kind byte whose meaning is unknown. The usual meaning of the name is that the last key pressed of a held pair wins; no keyboard has confirmed it here.
 - **Mac layout**: the panel's preset that swaps the left Alt and Windows keys in one Profile ([Keyboard ADR 0002](adr/0002-a-mac-layout-in-a-profile-not-the-firmware-mac-mode.md)).
-- **Role**: the computer a Profile is for, Windows or Mac, kept on this computer only. Each Role belongs to at most one Profile.
+- **Role**: the computer a Profile is for, Windows or Mac, kept on this computer only. On Linux the app calls the Windows Role Linux. Each Role belongs to at most one Profile.
 - **Profile name**: what the panel calls a Profile, kept on this computer only: the name the user gave it, else its Role, else "Profile" and its number.
 - **Profile in use**: a Profile that has a Role, a Profile name of its own, keys that differ from the Factory keymap, or is the Active profile. The others are free, and New profile takes the first free one.
 - **Auto switch**: selecting the Profile whose Role matches this computer whenever the Keyboard connects.

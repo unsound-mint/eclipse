@@ -5,7 +5,7 @@
 # Eclipse: Dark Project keyboard software for Mac
 
 Remap keys, set the RGB lighting and give each computer its own profile.<br>
-A native app for the Onionite V2 that keeps your keys and lighting on the keyboard itself.
+A native app for the Onionite V2 and the Fuji 87 ANSI UA that keeps your keys and lighting on the keyboard itself.
 
 [![Latest release](https://img.shields.io/github/v/release/patryksztuczka/eclipse?style=flat-square&label=release&color=111111)](https://github.com/patryksztuczka/eclipse/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/patryksztuczka/eclipse/ci.yml?branch=master&style=flat-square&label=CI)](https://github.com/patryksztuczka/eclipse/actions/workflows/ci.yml)
@@ -55,14 +55,17 @@ Open **Live test** and press something. It shows the character your computer typ
 
 Eclipse updates itself from GitHub Releases. There is no Windows download yet: the code builds on Windows in CI, but nobody has run it there.
 
+On Linux, build it yourself. On Arch Linux, `makepkg -si` in [`packaging/arch`](packaging/arch) installs Eclipse as `eclipse-panel` together with the udev rule it needs to reach the keyboard. Elsewhere, `cargo xtask bundle` builds the same files; [Development](docs/operations/development.md#linux) lists what it needs.
+
 ## Supported keyboards
 
 | Dark Project keyboard | What Eclipse does |
 | --- | --- |
 | Onionite V2 (87 keys, ANSI) | reads and changes everything described above |
-| Other Onionite models, Violet, Midnight, Daylight, Bushido, Celestial, Delta, Fuji | recognises and reads them, changes nothing |
+| Fuji 87 ANSI UA | reads and changes everything described above |
+| Other Onionite and Fuji models, Violet, Midnight, Daylight, Bushido, Celestial, Delta | recognises and reads them, changes nothing |
 
-The second row is read-only on purpose. Eclipse writes only to [models someone has checked](docs/internals/keyboard/adr/0003-write-only-to-models-someone-has-checked.md), because a wrong byte could leave you with a keymap you did not ask for. ISO models are read too, but have no keyboard picture yet.
+The last row is read-only on purpose. Eclipse writes only to [models someone has checked](docs/internals/keyboard/adr/0003-write-only-to-models-someone-has-checked.md), because a wrong byte could leave you with a keymap you did not ask for. ISO models are read too, but have no keyboard picture yet.
 
 Have one of these? [Open an issue](https://github.com/patryksztuczka/eclipse/issues/new) with its name. A recording from your keyboard is the first step to supporting it.
 
