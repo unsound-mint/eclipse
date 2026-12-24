@@ -229,7 +229,6 @@ struct Session<P> {
     tick: Duration,
     target: AutoTarget,
     backups: Option<PathBuf>,
-    backed_up: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -252,7 +251,6 @@ impl<P: Port> Session<P> {
             tick: TICK,
             target,
             backups,
-            backed_up: false,
         }
     }
 
@@ -322,10 +320,9 @@ impl<P: Port> Session<P> {
     ) -> Result<(Identity, Option<Profile>), Error> {
         let (mut snapshot, recording) = read_all(keyboard)?;
         let backup = match &self.backups {
-            Some(dir) if !self.backed_up => write_backup(dir, &recording),
-            _ => Ok(()),
+            Some(dir) => write_first_backup(dir, keyboard.product_string(), &recording),
+            None => Ok(()),
         };
-        self.backed_up = true;
         if let Some(target) = self.target.get()
             && snapshot.active != Some(target)
             && Refusal::of(&snapshot.identity, &Write::Select(target).requests()).is_none()
@@ -518,12 +515,28 @@ fn read_all(keyboard: &impl Transport) -> Result<(Snapshot, Recording), Error> {
     Ok((snapshot, recording))
 }
 
-fn write_backup(dir: &Path, recording: &Recording) -> std::io::Result<()> {
+fn write_first_backup(dir: &Path, hardware_name: &str, recording: &Recording) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
+    let slug: String = hardware_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let prefix = format!("eclipse-{slug}.");
+    for entry in std::fs::read_dir(dir)? {
+        if entry?.file_name().to_string_lossy().starts_with(&prefix) {
+            return Ok(());
+        }
+    }
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    std::fs::write(dir.join(format!("eclipse-{stamp}.replies")), recording.to_text())
+    std::fs::write(dir.join(format!("{prefix}{stamp}.replies")), recording.to_text())
 }
 
 #[cfg(test)]
@@ -1082,17 +1095,13 @@ mod tests {
         assert_eq!(rig.connection(), fixture_snapshot());
     }
 
-    fn take_backups(dir: &Path) -> Vec<Vec<String>> {
+    fn backups(dir: &Path) -> Vec<Vec<String>> {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return Vec::new();
         };
         entries
             .flatten()
-            .map(|entry| {
-                let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
-                std::fs::remove_file(entry.path()).ok();
-                sorted_lines(&text)
-            })
+            .map(|entry| sorted_lines(&std::fs::read_to_string(entry.path()).unwrap_or_default()))
             .collect()
     }
 
@@ -1114,19 +1123,23 @@ mod tests {
     }
 
     #[test]
-    fn only_the_first_connection_writes_a_backup() {
+    fn a_keyboard_is_backed_up_once_and_each_model_has_its_own() {
         let dir = std::env::temp_dir().join(format!("eclipse-backup-test-{}", std::process::id()));
-        let rig = Rig::start(AutoTarget::default(), Some(dir.clone()));
-        rig.connection();
-        assert_eq!(take_backups(&dir), vec![sorted_lines(crate::FIXTURE)]);
-        rig.port.unplug();
-        assert!(matches!(rig.next(), Event::Lost(_)));
-        assert!(matches!(rig.next(), Event::Searching));
-        rig.port.plug_in();
-        rig.connection();
-        let later = take_backups(&dir);
+        for _ in 0..2 {
+            let rig = Rig::start(AutoTarget::default(), Some(dir.clone()));
+            rig.connection();
+            rig.port.unplug();
+            assert!(matches!(rig.next(), Event::Lost(_)));
+            assert!(matches!(rig.next(), Event::Searching));
+            rig.port.plug_in();
+            rig.connection();
+        }
+        let first = backups(&dir);
+        Rig::start_as(UNCHECKED, AutoTarget::default(), Some(dir.clone())).connection();
+        let both = backups(&dir);
         std::fs::remove_dir_all(&dir).ok();
-        assert_eq!(later, Vec::<Vec<String>>::new());
+        assert_eq!(first, vec![sorted_lines(crate::FIXTURE)]);
+        assert_eq!(both.len(), 2);
     }
 
     #[test]
