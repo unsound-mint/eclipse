@@ -172,7 +172,7 @@ fn pick(s: &State, p: Palette, slot: usize, current: Option<Action>, role: Role)
         .child(if query.is_empty() {
             choices(s, p, slot, current, role)
         } else {
-            results(p, slot, current, role, &query, found)
+            widgets::only_if(s.writable(), results(p, slot, current, role, &query, found))
         })
 }
 

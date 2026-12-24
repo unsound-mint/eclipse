@@ -30,7 +30,7 @@ The tray shows the installed icon when it finds one, since a bar can recolour an
 
 ## Reading a keyboard
 
-`cargo run -p eclipse-hid --example read` prints the version, the timing, the active profile and the settings and keymaps of every Profile. It sends read commands only. To record a new fixture, copy a backup file from the settings folder.
+`cargo run -p eclipse-hid --example read` prints the version, the timing, the active profile, the settings of every Profile, and the keys changed from the factory. It sends read commands only. To record a new fixture, copy a backup file from the settings folder.
 
 ## The keyboard is not found
 

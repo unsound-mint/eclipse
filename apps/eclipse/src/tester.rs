@@ -97,9 +97,7 @@ pub fn locate(names: &[&str], base: Option<&Keymap>, fn_layer: Option<&Keymap>) 
                 return slot_with(&|action| action == Action::Consumer(media));
             }
             let code = usage_by_id(name)?.code;
-            slot_with(&|action| action == Action::Key(code)).or_else(|| {
-                slot_with(&|action| matches!(action, Action::Combo { usage, .. } if usage == code))
-            })
+            slot_with(&|action| action == Action::Key(code))
         })
     };
     if let Some(slot) = sending(base) {
@@ -221,18 +219,10 @@ mod tests {
     }
 
     #[test]
-    fn a_media_key_and_a_key_with_modifiers_light_the_slot_that_sends_them() {
+    fn a_media_key_lights_the_slot_that_sends_it() {
         let mut base = keymap(&[("KeyA", 0x04)]);
         base.set(slot("F12"), Action::Consumer(ConsumerCode::VOLUME_UP));
-        base.set(
-            slot("F3"),
-            Action::Combo {
-                mods: eclipse_protocol::Mods::CTRL,
-                usage: 0x52,
-            },
-        );
         assert_eq!(locate(&["AudioVolumeUp"], Some(&base), None), vec![slot("F12")]);
-        assert_eq!(locate(&["ArrowUp"], Some(&base), None), vec![slot("F3")]);
     }
 
     #[test]

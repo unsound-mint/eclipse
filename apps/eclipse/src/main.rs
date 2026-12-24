@@ -92,6 +92,13 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+fn on_focus(s: &mut State, focused: bool, tx: &mut Tx) {
+    if focused && s.dialog == Some(model::Dialog::Settings) {
+        login::refresh(s);
+    }
+    focus_the_tester(s, focused, tx);
+}
+
 fn focus_the_tester(s: &mut State, focused: bool, tx: &mut Tx) {
     s.tester.listening = focused;
     if focused && !tx.text_focused() {
@@ -383,7 +390,7 @@ fn main() -> ExitCode {
         .titlebar(rune::Titlebar::new(view::HEADER_HEIGHT))
         .keep_running()
         .on_open_args(opened_again)
-        .on_focus(focus_the_tester);
+        .on_focus(on_focus);
     let with_window = launch.opens_window();
     if !with_window && !headless() {
         app = app.windowless();

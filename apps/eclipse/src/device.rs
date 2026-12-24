@@ -551,7 +551,9 @@ fn write_first_backup(dir: &Path, hardware_name: &str, recording: &Recording) ->
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    std::fs::write(dir.join(format!("{prefix}{stamp}.replies")), recording.to_text())
+    let partial = dir.join(format!("partial-{slug}"));
+    std::fs::write(&partial, recording.to_text())?;
+    std::fs::rename(&partial, dir.join(format!("{prefix}{stamp}.replies")))
 }
 
 #[cfg(test)]
@@ -1172,6 +1174,18 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(first, vec![sorted_lines(crate::FIXTURE)]);
         assert_eq!(both.len(), 2);
+    }
+
+    #[test]
+    fn a_backup_cut_off_halfway_is_written_again() {
+        let dir = std::env::temp_dir().join(format!("eclipse-partial-backup-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{e}"));
+        let recording = fixture();
+        std::fs::write(dir.join("partial-board"), "half").unwrap_or_else(|e| panic!("{e}"));
+        write_first_backup(&dir, "BOARD", &recording).unwrap_or_else(|e| panic!("{e}"));
+        let found = backups(&dir);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(found, vec![sorted_lines(&recording.to_text())]);
     }
 
     #[test]

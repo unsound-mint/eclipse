@@ -142,8 +142,8 @@ fn comments(root: &Path) -> Result<(), String> {
 }
 
 fn setup(root: &Path) -> Result<(), String> {
-    let hooks = output("git", &["-C", text(root)?, "rev-parse", "--git-path", "hooks"])?;
-    let hooks = root.join(hooks.trim());
+    let git = output("git", &["-C", text(root)?, "rev-parse", "--git-common-dir"])?;
+    let hooks = root.join(git.trim()).join("hooks");
     std::fs::create_dir_all(&hooks).map_err(|e| e.to_string())?;
     write_hook(
         &hooks.join("commit-msg"),
