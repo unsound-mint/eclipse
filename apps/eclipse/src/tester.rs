@@ -137,7 +137,13 @@ fn mods_label(mods: Mods) -> String {
         parts.push(if mac { "⇧" } else { "Shift" });
     }
     if mods.logo {
-        parts.push(if mac { "⌘" } else { "Win" });
+        parts.push(if mac {
+            "⌘"
+        } else if cfg!(target_os = "linux") {
+            "Super"
+        } else {
+            "Win"
+        });
     }
     parts.join(if mac { "" } else { "+" })
 }

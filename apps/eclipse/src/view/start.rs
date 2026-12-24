@@ -1,6 +1,6 @@
 use std::f32::consts::PI;
 
-use rune::{Align, Color, El, TextStyle, col, el, row, text};
+use rune::{Align, Color, El, TextStyle, Tx, col, el, row, text};
 
 use crate::model::{Link, Lost, Reveal, State};
 use crate::theme::{self, Palette};
@@ -25,6 +25,14 @@ const CASE_BELOW_WINDOW: f32 = 26.0;
 const UMBRA: f32 = 300.0;
 const DIMMED: f32 = 0.55;
 const REVEALED: &str = "revealed";
+const RULE: &str = include_str!("../../linux/70-eclipse.rules");
+
+fn allow_command() -> String {
+    format!(
+        "echo '{}' | sudo tee /etc/udev/rules.d/70-eclipse.rules && sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=hidraw",
+        RULE.trim_end()
+    )
+}
 
 const STARS: [(f32, f32, f32, f32); 62] = [
     (579.0, 313.0, 0.8, 0.33),
@@ -124,11 +132,13 @@ enum Dark<'a> {
     Searching,
     Lost(&'a Lost),
     Unreachable(&'a str),
+    NotAllowed(&'a str),
 }
 
 fn dark(s: &State) -> Dark<'_> {
     match (&s.link, &s.lost) {
         (Link::Failed(why), _) => Dark::Unreachable(why),
+        (Link::NotAllowed(why), _) => Dark::NotAllowed(why),
         (_, Some(lost)) => Dark::Lost(lost),
         _ => Dark::Searching,
     }
@@ -241,6 +251,10 @@ fn message(s: &State, dark: &Dark, p: Palette) -> El {
             "Eclipse cannot reach USB devices.",
             "Quit Eclipse and open it again. If that does not help, restart the computer.",
         ),
+        Dark::NotAllowed(_) => (
+            "Linux is hiding the keyboard.",
+            "It is plugged in, but your account may not open it yet. Copy the command, run it once in a terminal, and Eclipse connects by itself.",
+        ),
     };
     col()
         .key("message")
@@ -292,8 +306,16 @@ fn links(s: &State, dark: &Dark, p: Palette) -> Option<El> {
                     p,
                 )),
         ),
+        Dark::NotAllowed(_) => Some(row_with_command(p)),
         Dark::Unreachable(_) => None,
     }
+}
+
+fn row_with_command(p: Palette) -> El {
+    row().key("links").pt(8.0).pb(4.0).child(
+        widgets::button("copy-command", "Copy command", true, p, |_: &mut State| {})
+            .on_press(|_: &mut State, tx: &mut Tx| tx.copy(allow_command())),
+    )
 }
 
 fn disclosure(s: &State, key: &str, words: &str, reveal: Reveal, ink: Color, rule: Color, p: Palette) -> El {
@@ -312,7 +334,7 @@ fn disclosure(s: &State, key: &str, words: &str, reveal: Reveal, ink: Color, rul
 
 fn revealed(s: &State, dark: &Dark, p: Palette) -> Option<El> {
     match (dark, s.reveal) {
-        (Dark::Unreachable(why), _) => Some(line(REVEALED, None, why, p)),
+        (Dark::Unreachable(why) | Dark::NotAllowed(why), _) => Some(line(REVEALED, None, why, p)),
         (Dark::Lost(lost), Some(Reveal::Details)) => Some(line(
             REVEALED,
             Some(format!("{:02}:{:02}", lost.at.hour, lost.at.minute)),

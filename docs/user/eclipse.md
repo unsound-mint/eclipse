@@ -6,6 +6,8 @@ Eclipse sets up a Dark Project keyboard over its USB cable. Everything you chang
 
 Download `Eclipse-<version>.dmg` from the project's GitHub Releases, open it and drag Eclipse to Applications. It runs on macOS 13 or later, on Apple silicon and Intel Macs. Open it from Applications; the first time, macOS asks whether to open an app downloaded from the internet.
 
+On Linux there is no download yet. On Arch Linux and its relatives, build the package: `git clone https://github.com/patryksztuczka/eclipse`, then `makepkg -si` in `eclipse/packaging/arch`. It adds Eclipse to the app launcher, the `eclipse-panel` command, and the rule that lets your account reach the keyboard. A Linux build does not update itself; build the package again for a new version.
+
 ## Connecting the keyboard
 
 Plug the keyboard into the computer with its USB cable. Until it shows up, Eclipse shows an eclipse over a darkened keyboard and **Searching USB** at the top right. Within a second of the keyboard connecting, its keys, lighting and Profiles open.
@@ -13,6 +15,8 @@ Plug the keyboard into the computer with its USB cable. Until it shows up, Eclip
 If it does not show up, click **Not showing up?** for three things to try. Use a data cable, because some USB-C cables only charge. Plug it straight into the computer, not into a hub or a monitor. Or unplug it, wait a moment and plug it back in.
 
 When the keyboard goes away while Eclipse is open, the window says **The keyboard went dark.** Plug it back in and you are where you left off, since everything you changed is already on the keyboard. **Details** shows when it was lost and what the computer reported.
+
+On Linux the window may say **Linux is hiding the keyboard.** The keyboard is plugged in, but your account may not open it yet. Click **Copy command**, run the command once in a terminal, and Eclipse connects by itself. The Arch package does this for you.
 
 If Eclipse cannot reach USB devices at all, it says so and shows the reason. Quit Eclipse and open it again; if that does not help, restart the computer.
 
@@ -32,7 +36,7 @@ So far Eclipse has been tried only on the Onionite V2 and the Fuji 87 ANSI UA. W
 
 Open the **Keys** tab and click a key on the picture. Below it, in large type, is what the key sends now, followed by what it can send instead, grouped as Modifiers, Letters & symbols, Navigation, F-keys, Media, Mouse and Special. Click one and the keyboard has it a moment later. If the keyboard does not keep a change, the header says **Not saved**; hover it to see why.
 
-To find something without going through the groups, type in **Search any key…** (⌘F, or Ctrl+F on Windows). It looks in every group at once: "up" finds ↑ Up, Page Up, Volume up and Scroll up. Click a result to give it to the key. The × clears the search.
+To find something without going through the groups, type in **Search any key…** (⌘F, or Ctrl+F on Windows and Linux). It looks in every group at once: "up" finds ↑ Up, Page Up, Volume up and Scroll up. Click a result to give it to the key. The × clears the search.
 
 On a profile used with a Mac, Media also offers what a Mac keyboard has on its top row: **Brightness down**, **Brightness up**, **Mission Control**, **Spotlight**, **Dictation** and **Do Not Disturb**. Brightness sends F14 or F15, which macOS reads as display brightness; it changes the built-in display and Apple displays, and other monitors do not follow it. Mission Control sends ⌃↑ and Spotlight ⌘Space, macOS's own shortcuts. Dictation and Do Not Disturb send F18 and F19, which macOS does not know until you tell it once:
 
@@ -77,7 +81,7 @@ The keyboard remembers which Profile it uses when you plug it into another compu
 
 On a computer without Eclipse, switch Profiles from the keyboard: give a key on the Fn layer the **Next profile** action (Keys tab, Fn layer, Special).
 
-The menu bar icon lists the Profiles in use and switches between them without opening the window.
+The menu bar icon (in the system tray on Windows and Linux) lists the Profiles in use and switches between them without opening the window.
 
 ## Lighting
 

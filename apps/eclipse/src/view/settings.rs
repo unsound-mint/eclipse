@@ -3,6 +3,7 @@ use rune::{El, Span, TextStyle, col, row, text};
 use crate::model::State;
 use crate::settings::Role;
 use crate::theme::Palette;
+use crate::tray::TRAY;
 use crate::updater::{Update, VERSION};
 use crate::view::widgets::{self, BODY, LABEL, ROW};
 
@@ -56,7 +57,7 @@ pub fn view(s: &State, p: Palette) -> El {
                         "login",
                         "Open at login",
                         &s.login.problem.clone().unwrap_or_else(|| {
-                            "Starts Eclipse in the menu bar so the switch above happens without opening this window.".to_owned()
+                            format!("Starts Eclipse in the {TRAY} so the switch above happens without opening this window.")
                         }),
                         widgets::toggle(
                             "login-toggle",
@@ -157,7 +158,12 @@ fn backups(s: &State, p: Palette) -> El {
 
 fn update_detail(update: &Update) -> String {
     match update {
-        Update::Off => "Updates install only in Eclipse from the disk image.".to_owned(),
+        Update::Off if cfg!(target_os = "macos") => {
+            "Updates install only in Eclipse from the disk image.".to_owned()
+        }
+        Update::Off => {
+            "This build does not update itself. Get a new version where you got this one.".to_owned()
+        }
         Update::Idle => "Eclipse looks for a new version when it starts and every six hours.".to_owned(),
         Update::Checking => "Looking for a new version…".to_owned(),
         Update::UpToDate => "This is the latest version.".to_owned(),

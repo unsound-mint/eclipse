@@ -1,5 +1,7 @@
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::fmt;
+use std::fs::OpenOptions;
+use std::io::ErrorKind;
 use std::thread;
 use std::time::Duration;
 
@@ -18,6 +20,7 @@ pub enum Error {
     Hid(HidError),
     Reply(ReplyError),
     NotConnected,
+    NotAllowed(String),
 }
 
 impl fmt::Display for Error {
@@ -26,6 +29,7 @@ impl fmt::Display for Error {
             Error::Hid(e) => write!(f, "HID: {e}"),
             Error::Reply(e) => write!(f, "{e}"),
             Error::NotConnected => write!(f, "the keyboard is not connected"),
+            Error::NotAllowed(path) => write!(f, "{path}: permission denied"),
         }
     }
 }
@@ -73,7 +77,7 @@ impl Bus {
         let path = info.path().to_owned();
         let product_string = info.product_string().unwrap_or_default().to_owned();
         let model = Model::find(info.product_id(), &product_string);
-        let device = self.api.open_path(&path)?;
+        let device = self.api.open_path(&path).map_err(|e| refused(&path, e))?;
         Ok(Keyboard {
             device,
             path,
@@ -103,6 +107,16 @@ impl Port for Bus {
             }
         }
         problem.map_or(Ok(None), Err)
+    }
+}
+
+fn refused(path: &CStr, error: HidError) -> Error {
+    let path = path.to_string_lossy();
+    match OpenOptions::new().read(true).write(true).open(&*path) {
+        Err(e) if cfg!(target_os = "linux") && e.kind() == ErrorKind::PermissionDenied => {
+            Error::NotAllowed(path.into_owned())
+        }
+        _ => Error::Hid(error),
     }
 }
 

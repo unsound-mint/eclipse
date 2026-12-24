@@ -21,7 +21,7 @@ mod view;
 use eclipse_protocol::{
     ColourSlot, Direction, Effect, KEYS, Layer, Lighting, MODELS, PerKeyColours, Recording, Rgb, key_by_id,
 };
-use rune::{App, AppSpec, Key, KeyEvent, LocalTime, Mods, TextEdit, Tx};
+use rune::{App, AppSpec, Key, KeyEvent, LaunchArgs, LocalTime, Mods, TextEdit, Tx};
 
 use crate::model::{Link, Lost, PerKey, Reveal, State, Tab};
 use crate::settings::Settings;
@@ -89,6 +89,14 @@ fn focus_the_tester(s: &mut State, focused: bool, tx: &mut Tx) {
     s.tester.listening = focused;
     if focused && !tx.text_focused() {
         tx.focus(view::widgets::ROOT, false);
+    }
+}
+
+fn opened_again(s: &mut State, launch: LaunchArgs, _: &mut Tx) {
+    if !launch.args().iter().any(|arg| arg == BACKGROUND)
+        && let Some(app) = &s.app
+    {
+        app.open();
     }
 }
 
@@ -265,13 +273,17 @@ fn scene_lost(s: &mut State) {
     s.toggle(Reveal::Details);
 }
 
+fn scene_not_allowed(s: &mut State) {
+    s.link = Link::NotAllowed("/dev/hidraw2: permission denied".to_owned());
+}
+
 fn scene_unavailable(s: &mut State) {
     s.link = Link::Failed("the USB subsystem refused to start".to_owned());
 }
 
 type Scene = (&'static str, fn(&mut State));
 
-const SCENES: [Scene; 14] = [
+const SCENES: [Scene; 15] = [
     ("keys", scene_keys),
     ("live-test", scene_live_test),
     ("key-search", scene_key_search),
@@ -286,6 +298,7 @@ const SCENES: [Scene; 14] = [
     ("searching", scene_searching),
     ("lost", scene_lost),
     ("unavailable", scene_unavailable),
+    ("not-allowed", scene_not_allowed),
 ];
 
 fn scene_update_ready(s: &mut State) {
@@ -295,6 +308,10 @@ fn scene_update_ready(s: &mut State) {
 
 fn main() {
     updater::intercept();
+    rune::set_app_id(settings::APP_ID);
+    if !headless() && !rune::single_instance(settings::APP_ID) {
+        return;
+    }
     let spec = AppSpec {
         scenes: &SCENES,
         on_key: Some(on_key),
@@ -306,6 +323,7 @@ fn main() {
     let mut app = App::new(spec)
         .titlebar(rune::Titlebar::new(view::HEADER_HEIGHT))
         .keep_running()
+        .on_open_args(opened_again)
         .on_focus(focus_the_tester);
     let background = std::env::args().any(|a| a == BACKGROUND);
     if background {

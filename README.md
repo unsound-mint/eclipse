@@ -55,6 +55,8 @@ Open **Live test** and press something. It shows the character your computer typ
 
 Eclipse updates itself from GitHub Releases. There is no Windows download yet: the code builds on Windows in CI, but nobody has run it there.
 
+On Linux, build it yourself. On Arch Linux, `makepkg -si` in [`packaging/arch`](packaging/arch) installs Eclipse as `eclipse-panel` together with the udev rule it needs to reach the keyboard. Elsewhere, `cargo xtask bundle` builds the same files; [Development](docs/operations/development.md#linux) lists what it needs.
+
 ## Supported keyboards
 
 | Dark Project keyboard | What Eclipse does |

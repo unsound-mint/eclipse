@@ -20,6 +20,7 @@ pub enum Link {
     Searching,
     Connected,
     Failed(String),
+    NotAllowed(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -649,6 +650,7 @@ impl State {
         let problem = event.problem();
         match event {
             Event::Searching => self.leave_keyboard(Link::Searching),
+            Event::NotAllowed(reason) => self.leave_keyboard(Link::NotAllowed(reason)),
             Event::Unavailable(reason) => self.leave_keyboard(Link::Failed(reason)),
             Event::Connected(snapshot) => {
                 self.link = Link::Connected;

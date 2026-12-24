@@ -1,0 +1,4 @@
+/eclipse-panel/
+/src/
+/pkg/
+*.pkg.tar.*

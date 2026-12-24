@@ -80,6 +80,7 @@ impl Write {
 pub enum Event {
     Searching,
     Unavailable(String),
+    NotAllowed(String),
     Connected(Box<Snapshot>),
     Unreadable(String),
     Lost(String),
@@ -116,6 +117,9 @@ impl Event {
     pub fn problem(&self) -> Option<String> {
         match self {
             Event::Unavailable(reason) => Some(format!("The keyboard cannot be opened: {reason}")),
+            Event::NotAllowed(reason) => {
+                Some(format!("Linux did not let Eclipse open the keyboard: {reason}"))
+            }
             Event::Unreadable(reason) => Some(format!("Could not read the keyboard: {reason}")),
             Event::Lost(reason) => Some(format!("Lost the keyboard: {reason}")),
             Event::BackupFailed(reason) => Some(format!("Could not write a backup: {reason}")),
@@ -235,6 +239,7 @@ struct Session<P> {
 enum Absence {
     Searching,
     Unavailable(String),
+    NotAllowed(String),
     Unreadable(String),
 }
 
@@ -257,6 +262,7 @@ impl<P: Port> Session<P> {
     fn run(mut self, rx: &Receiver<Command>, report: &mut impl FnMut(Event)) {
         let mut connection: Option<Connection<P::Transport>> = None;
         let mut shown: Option<Absence> = None;
+        let mut refused_before = false;
         loop {
             let commands = match rx.recv_timeout(self.tick) {
                 Ok(first) => coalesce(first, rx),
@@ -300,12 +306,21 @@ impl<P: Port> Session<P> {
                     Err(e) => Absence::Unreadable(e.to_string()),
                 },
                 Ok(None) => Absence::Searching,
+                Err(e @ Error::NotAllowed(_)) => Absence::NotAllowed(e.to_string()),
                 Err(e) => Absence::Unavailable(e.to_string()),
             };
+            let refused = matches!(absence, Absence::NotAllowed(_));
+            let absence = if refused && !refused_before {
+                Absence::Searching
+            } else {
+                absence
+            };
+            refused_before = refused;
             if shown.as_ref() != Some(&absence) {
                 report(match &absence {
                     Absence::Searching => Event::Searching,
                     Absence::Unavailable(reason) => Event::Unavailable(reason.clone()),
+                    Absence::NotAllowed(reason) => Event::NotAllowed(reason.clone()),
                     Absence::Unreadable(reason) => Event::Unreadable(reason.clone()),
                 });
                 shown = Some(absence);
@@ -1083,6 +1098,23 @@ mod tests {
             .send(&Request::SelectProfile(profile(1)))
             .unwrap_or_else(|e| panic!("select: {e}"));
         assert!(matches!(rig.next(), Event::ActiveProfile(Some(p)) if p == profile(1)));
+    }
+
+    #[test]
+    fn a_keyboard_this_account_may_not_open_is_reported_once_and_opens_when_allowed() {
+        let rig = Rig::connected();
+        rig.port.unplug();
+        assert!(matches!(rig.next(), Event::Lost(_)));
+        assert!(matches!(rig.next(), Event::Searching));
+        rig.port.forbid(true);
+        rig.port.plug_in();
+        match rig.next() {
+            Event::NotAllowed(reason) => assert_eq!(reason, "/dev/hidraw0: permission denied"),
+            other => panic!("expected NotAllowed, got {other:?}"),
+        }
+        assert!(rig.quiet_for(Duration::from_millis(50)).is_empty());
+        rig.port.forbid(false);
+        assert_eq!(rig.connection(), fixture_snapshot());
     }
 
     #[test]

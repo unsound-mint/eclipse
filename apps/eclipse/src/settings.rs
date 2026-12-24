@@ -17,6 +17,7 @@ impl Role {
 
     pub fn label(self) -> &'static str {
         match self {
+            Role::Windows if cfg!(target_os = "linux") => "Linux",
             Role::Windows => "Windows",
             Role::Mac => "Mac",
         }
