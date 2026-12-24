@@ -35,6 +35,7 @@ pub struct Lost {
 pub enum Reveal {
     Hints,
     Details,
+    Copied,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

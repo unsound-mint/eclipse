@@ -16,7 +16,7 @@ If it does not show up, click **Not showing up?** for three things to try. Use a
 
 When the keyboard goes away while Eclipse is open, the window says **The keyboard went dark.** Plug it back in and you are where you left off, since everything you changed is already on the keyboard. **Details** shows when it was lost and what the computer reported.
 
-On Linux the window may say **Linux is hiding the keyboard.** The keyboard is plugged in, but your account may not open it yet. Click **Copy command**, run the command once in a terminal, and Eclipse connects by itself. The Arch package does this for you.
+On Linux the window may say **Linux is hiding the keyboard.** The keyboard is plugged in, but your account is not allowed to use it yet. Click **Copy command** and run the command once in a terminal. It asks for your password, then Eclipse connects by itself. The Arch package does this for you.
 
 If Eclipse cannot reach USB devices at all, it says so and shows the reason. Quit Eclipse and open it again; if that does not help, restart the computer.
 

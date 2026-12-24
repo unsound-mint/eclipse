@@ -1,6 +1,6 @@
 use std::f32::consts::PI;
 
-use rune::{Align, Color, El, TextStyle, Tx, col, el, row, text};
+use rune::{Align, Color, El, LiveRegion, TextStyle, Tx, col, el, row, text};
 
 use crate::model::{Link, Lost, Reveal, State};
 use crate::theme::{self, Palette};
@@ -25,6 +25,7 @@ const CASE_BELOW_WINDOW: f32 = 26.0;
 const UMBRA: f32 = 300.0;
 const DIMMED: f32 = 0.55;
 const REVEALED: &str = "revealed";
+const COPIED: &str = "Copied. Paste it into a terminal.";
 const RULE: &str = include_str!("../../linux/70-eclipse.rules");
 
 fn allow_command() -> String {
@@ -253,7 +254,7 @@ fn message(s: &State, dark: &Dark, p: Palette) -> El {
         ),
         Dark::NotAllowed(_) => (
             "Linux is hiding the keyboard.",
-            "It is plugged in, but your account may not open it yet. Copy the command, run it once in a terminal, and Eclipse connects by itself.",
+            "It is plugged in, but your account is not allowed to use it yet. Copy the command and run it once in a terminal. It asks for your password, then Eclipse connects by itself.",
         ),
     };
     col()
@@ -313,8 +314,13 @@ fn links(s: &State, dark: &Dark, p: Palette) -> Option<El> {
 
 fn row_with_command(p: Palette) -> El {
     row().key("links").pt(8.0).pb(4.0).child(
-        widgets::button("copy-command", "Copy command", true, p, |_: &mut State| {})
-            .on_press(|_: &mut State, tx: &mut Tx| tx.copy(allow_command())),
+        widgets::button("copy-command", "Copy command", true, p, |_: &mut State| {}).on_press(
+            |s: &mut State, tx: &mut Tx| {
+                tx.copy(allow_command());
+                tx.announce(COPIED, LiveRegion::Polite);
+                s.reveal = Some(Reveal::Copied);
+            },
+        ),
     )
 }
 
@@ -334,6 +340,7 @@ fn disclosure(s: &State, key: &str, words: &str, reveal: Reveal, ink: Color, rul
 
 fn revealed(s: &State, dark: &Dark, p: Palette) -> Option<El> {
     match (dark, s.reveal) {
+        (Dark::NotAllowed(_), Some(Reveal::Copied)) => Some(line(REVEALED, None, COPIED, p)),
         (Dark::Unreachable(why) | Dark::NotAllowed(why), _) => Some(line(REVEALED, None, why, p)),
         (Dark::Lost(lost), Some(Reveal::Details)) => Some(line(
             REVEALED,
