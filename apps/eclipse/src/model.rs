@@ -644,15 +644,8 @@ impl State {
     pub fn apply(&mut self, event: Event) {
         let problem = event.problem();
         match event {
-            Event::Searching => {
-                if matches!(self.dialog, Some(Dialog::Profile { .. } | Dialog::ProfileMenu)) {
-                    self.close_dialog();
-                }
-                self.link = Link::Searching;
-                self.snapshot = None;
-                self.per_key.clear();
-            }
-            Event::Unavailable(reason) => self.link = Link::Failed(reason),
+            Event::Searching => self.leave_keyboard(Link::Searching),
+            Event::Unavailable(reason) => self.leave_keyboard(Link::Failed(reason)),
             Event::Connected(snapshot) => {
                 self.link = Link::Connected;
                 self.editing = snapshot.active.unwrap_or(FIRST_PROFILE);
@@ -665,6 +658,7 @@ impl State {
                 self.per_key.clear();
             }
             Event::Lost(reason) => {
+                self.leave_keyboard(Link::Searching);
                 let now = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
@@ -673,7 +667,11 @@ impl State {
                     reason,
                 });
             }
-            Event::Unreadable(_) | Event::BackupFailed(_) => self.notice = problem,
+            Event::Unreadable(_) => {
+                self.leave_keyboard(Link::Searching);
+                self.notice = problem;
+            }
+            Event::BackupFailed(_) => self.notice = problem,
             Event::WriteRefused(_, revision) => {
                 self.writes.newest.retain(|_, newest| *newest != revision);
                 self.saving = problem.map_or(Saving::Idle, Saving::Failed);
@@ -737,6 +735,16 @@ impl State {
                 self.per_key.insert((profile, slot), read);
             }
         }
+    }
+
+    fn leave_keyboard(&mut self, link: Link) {
+        if matches!(self.dialog, Some(Dialog::Profile { .. } | Dialog::ProfileMenu)) {
+            self.close_dialog();
+        }
+        self.link = link;
+        self.notice = None;
+        self.snapshot = None;
+        self.per_key.clear();
     }
 
     pub fn toggle(&mut self, reveal: Reveal) {
@@ -887,6 +895,16 @@ mod tests {
         s.apply(Event::Searching);
         s.apply(Event::Connected(fixture_snapshot()));
         assert_eq!(s.saving, Saving::Idle);
+    }
+
+    #[test]
+    fn a_keyboard_that_can_no_longer_be_opened_leaves_nothing_to_edit() {
+        let mut s = connected();
+        s.apply(Event::Lost("HID: device disconnected".into()));
+        assert!(!s.writable());
+        s.apply(Event::Unavailable("HID: no such device".into()));
+        assert!(s.snapshot.is_none());
+        assert!(!s.writable());
     }
 
     #[test]

@@ -236,6 +236,7 @@ struct Session<P> {
 enum Absence {
     Searching,
     Unavailable(String),
+    Unreadable(String),
 }
 
 struct Connection<T> {
@@ -289,19 +290,17 @@ impl<P: Port> Session<P> {
                 report(Event::NotWritten);
             }
             let absence = match self.port.open() {
-                Ok(Some(keyboard)) => {
-                    match self.connect(&keyboard, report) {
-                        Ok((identity, active)) => {
-                            connection = Some(Connection {
-                                keyboard,
-                                identity,
-                                active,
-                            })
-                        }
-                        Err(e) => report(Event::Unreadable(e.to_string())),
+                Ok(Some(keyboard)) => match self.connect(&keyboard, report) {
+                    Ok((identity, active)) => {
+                        connection = Some(Connection {
+                            keyboard,
+                            identity,
+                            active,
+                        });
+                        continue;
                     }
-                    continue;
-                }
+                    Err(e) => Absence::Unreadable(e.to_string()),
+                },
                 Ok(None) => Absence::Searching,
                 Err(e) => Absence::Unavailable(e.to_string()),
             };
@@ -309,6 +308,7 @@ impl<P: Port> Session<P> {
                 report(match &absence {
                     Absence::Searching => Event::Searching,
                     Absence::Unavailable(reason) => Event::Unavailable(reason.clone()),
+                    Absence::Unreadable(reason) => Event::Unreadable(reason.clone()),
                 });
                 shown = Some(absence);
             }
