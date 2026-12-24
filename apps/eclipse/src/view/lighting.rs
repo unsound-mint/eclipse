@@ -136,8 +136,8 @@ pub fn view(s: &State, p: Palette, width: f32) -> El {
                 .pt(36.0)
                 .gap(48.0)
                 .items_start()
-                .child(effects(&l, p))
-                .child(controls(&l, tone, p)),
+                .child(widgets::only_if(s.writable(), effects(&l, p)))
+                .child(widgets::only_if(s.writable(), controls(&l, tone, p))),
         )
 }
 

@@ -273,7 +273,7 @@ fn group_tabs(s: &State, p: Palette) -> El {
 }
 
 fn choices(s: &State, p: Palette, slot: usize, current: Option<Action>, role: Role) -> El {
-    row().key("choices").w_full().gap(8.0).flex_wrap().children(
+    let choices = row().key("choices").w_full().gap(8.0).flex_wrap().children(
         labels::choices(s.group, role)
             .into_iter()
             .enumerate()
@@ -287,7 +287,8 @@ fn choices(s: &State, p: Palette, slot: usize, current: Option<Action>, role: Ro
                 )
                 .help(labels::describe(action, role))
             }),
-    )
+    );
+    widgets::only_if(s.writable(), choices)
 }
 
 fn results(

@@ -89,25 +89,31 @@ pub fn view(s: &State, profile: Profile, name: &TextEdit, p: Palette) -> El {
                         "mac",
                         "Mac layout",
                         MAC_LAYOUT,
-                        widgets::toggle("mac-toggle", mac, p, move |s: &mut State| {
-                            s.set_mac_layout(profile, !mac);
-                        })
-                        .label("Mac layout"),
+                        widgets::only_if(
+                            writable,
+                            widgets::toggle("mac-toggle", mac, p, move |s: &mut State| {
+                                s.set_mac_layout(profile, !mac);
+                            })
+                            .label("Mac layout"),
+                        ),
                         p,
                     ))
                     .child(widgets::setting(
                         "mac-function-row",
                         "Mac function row",
                         MAC_FUNCTION_ROW,
-                        widgets::toggle(
-                            "mac-function-row-toggle",
-                            function_row,
-                            p,
-                            move |s: &mut State| {
-                                s.set_mac_function_row(profile, !function_row);
-                            },
-                        )
-                        .label("Mac function row"),
+                        widgets::only_if(
+                            writable,
+                            widgets::toggle(
+                                "mac-function-row-toggle",
+                                function_row,
+                                p,
+                                move |s: &mut State| {
+                                    s.set_mac_function_row(profile, !function_row);
+                                },
+                            )
+                            .label("Mac function row"),
+                        ),
                         p,
                     ))
                     .child(widgets::setting(
