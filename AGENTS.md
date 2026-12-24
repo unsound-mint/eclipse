@@ -26,7 +26,7 @@ It is Rust end to end: a pure protocol crate, a thin hidapi crate, and a [Rune](
 | --- | --- |
 | `cargo run -p eclipse` | opens the panel; it finds the keyboard within a second of it being plugged in |
 | `cargo run -p eclipse -- --background` | starts in the menu bar without a window, as the login item does |
-| `cargo run -p eclipse-hid --example read` | prints everything the keyboard stores; reads only |
+| `cargo run -p eclipse-hid --example read` | prints the settings of every Profile and the keys changed from the factory; reads only |
 | `cargo xtask verify` | `cargo fmt --check`, the comment check, `cargo clippy -D warnings` and `cargo test`: the same steps as CI. The pre-push hook runs it |
 | `cargo xtask snap` | renders every UI scene from the recorded replies to `target/snaps/*.png`, without a window or a keyboard |
 | `cargo xtask comments` | fails on a prose comment |
