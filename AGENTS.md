@@ -26,6 +26,7 @@ It is Rust end to end: a pure protocol crate, a thin hidapi crate, and a [Rune](
 | --- | --- |
 | `cargo run -p eclipse` | opens the panel; it finds the keyboard within a second of it being plugged in |
 | `cargo run -p eclipse -- --background` | starts in the menu bar without a window, as the login item does |
+| `cargo run -p eclipse -- --profile 2 --brightness 3` | changes the keyboard through the Eclipse that is open, or starts one in the background ([root ADR 0006](docs/internals/system/adr/0006-control-a-running-eclipse-from-the-command-line.md)) |
 | `cargo run -p eclipse-hid --example read` | prints the settings of every Profile and the keys changed from the factory; reads only |
 | `cargo xtask verify` | `cargo fmt --check`, the comment check, `cargo clippy -D warnings` and `cargo test`: the same steps as CI. The pre-push hook runs it |
 | `cargo xtask snap` | renders every UI scene from the recorded replies to `target/snaps/*.png`, without a window or a keyboard |
@@ -51,6 +52,8 @@ The scenes are `keys`, `live-test`, `key-search`, `fn-layer`, `lighting`, `per-k
 | a setting kept on this computer | `apps/eclipse/src/settings.rs`, stored with `rune::prefs` |
 | the menu bar icon and menu | `apps/eclipse/src/tray.rs` |
 | finding, downloading and installing a new version of Eclipse | `apps/eclipse/src/updater.rs`; the signed manifest in `xtask/src/update.rs` |
+| a flag that changes the keyboard from a terminal | `apps/eclipse/src/command.rs` |
+| what desktop bars read about the keyboard on Linux | `apps/eclipse/src/status.rs` |
 | the desktop entry, tray icon and udev rule on Linux | `apps/eclipse/linux/`, installed by `linux_bundle` in `xtask`; the Arch package in `packaging/arch/` |
 | starting at login | `apps/eclipse/src/login.rs`, and the bundle in `xtask` |
 | a UI state worth a picture | a scene in `apps/eclipse/src/main.rs` and its name in `xtask/src/main.rs` |

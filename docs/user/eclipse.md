@@ -89,6 +89,27 @@ The menu bar icon (in the system tray on Windows and Linux) lists the Profiles i
 
 When a Profile uses the **Per key** effect, the Lighting tab reads its key colours from the keyboard and tints each key on the picture in its colour. A key with no colour stays grey. Eclipse cannot change these colours yet, so set them in the vendor's panel. If the keyboard does not answer, the picture stays grey and a line above it says so.
 
+## From a terminal or a shortcut
+
+Eclipse also takes changes as a command, which is handy for a keyboard shortcut or a script. The command goes to the Eclipse that is open. If none is open, it starts one without a window first. With no keyboard connected, the change waits for the next one.
+
+```sh
+eclipse-panel --profile 2
+eclipse-panel --effect solid --color ffbe00
+eclipse-panel --brightness 0
+```
+
+| Flag | Takes |
+| --- | --- |
+| `--profile` | 1, 2 or 3 |
+| `--brightness` | 0 (off) to 4 |
+| `--effect` | a name from the Lighting tab in small letters with hyphens, such as `sine-wave` |
+| `--color` | a colour as `rrggbb`, or `rainbow` |
+
+Lighting flags change the Profile the keyboard is using, or the one named by `--profile` in the same command.
+
+On Linux, Eclipse also keeps the keyboard's state in `$XDG_RUNTIME_DIR/eclipse-panel.json` for desktop bars to show.
+
 ## Live test
 
 The **Live test** tab on the right edge of the Keys tab opens a panel that lists each key you press while the window is in front: the character this computer typed, the key that sent it, and its code. The key lights up on the picture while you hold it. Use it to check a remap or a Polish letter without opening another program. Eclipse listens only while the panel is open; close it with the arrow at its top.

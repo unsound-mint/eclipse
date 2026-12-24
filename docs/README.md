@@ -21,7 +21,7 @@ Start with [AGENTS.md](../AGENTS.md) for the commands, where code goes and the s
 Then the [Context Map](../CONTEXT-MAP.md) and the one context it names:
 
 - [Keyboard glossary](internals/keyboard/GLOSSARY.md), the [protocol notes](internals/keyboard/protocol.md) and the [Keyboard ADRs](internals/keyboard/adr)
-- [System-wide ADRs](internals/system/adr): Rust and Rune, comments, updates
+- [System-wide ADRs](internals/system/adr): Rust and Rune, comments, updates, commands
 - [ADR template](internals/adr-template.md)
 
 ## I am an agent

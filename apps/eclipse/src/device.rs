@@ -196,7 +196,7 @@ pub fn spawn(app: AppHandle<State>, target: AutoTarget, backups: Option<PathBuf>
             let connected = matches!(event, Event::Connected(_));
             s.apply(event);
             s.read_per_key_colours();
-            crate::tray::refresh(s);
+            s.publish();
             if connected {
                 tx.instant();
             }

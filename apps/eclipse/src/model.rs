@@ -8,10 +8,12 @@ use eclipse_protocol::{
 };
 use rune::{AppHandle, LocalTime, TextEdit, Tray};
 
+use crate::command::Change;
 use crate::device::{Event, Worker, Write};
 use crate::login::Login;
 use crate::presets;
 use crate::settings::{Role, Settings};
+use crate::status::StatusFile;
 use crate::tester::Tester;
 use crate::updater::{Update, Updater};
 
@@ -299,6 +301,9 @@ pub struct State {
     pub app: Option<AppHandle<State>>,
     pub tray: Arc<Mutex<Option<Tray>>>,
     pub updater: Updater,
+    pub status: StatusFile,
+    pub waiting: Option<Change>,
+    pub selecting: Option<Profile>,
     pub designs: BTreeMap<Profile, ColourSlot>,
     pub login: Login,
 }
@@ -344,9 +349,32 @@ impl State {
             app: None,
             tray: Arc::new(Mutex::new(None)),
             updater: Updater::showing(Update::Off),
+            status: StatusFile::default(),
+            waiting: None,
+            selecting: None,
             designs: BTreeMap::new(),
             login: Login::default(),
         }
+    }
+
+    pub fn publish(&mut self) {
+        crate::tray::refresh(self);
+        let status = crate::status::describe(self);
+        self.status.show(status);
+    }
+
+    pub fn obey(&mut self, change: Change) {
+        if self.writable() {
+            change.apply(self);
+        } else if self.snapshot.is_some() {
+            crate::log::line("Ignored a command: Eclipse does not change this keyboard");
+        } else {
+            self.waiting.get_or_insert_default().take_over(change);
+        }
+    }
+
+    pub fn profile_to_light(&self) -> Option<Profile> {
+        self.selecting.or_else(|| self.active())
     }
 
     pub fn keymap(&self) -> Option<&Keymap> {
@@ -455,6 +483,7 @@ impl State {
         }
         if let Some(worker) = &self.worker {
             worker.write(Write::Select(profile));
+            self.selecting = Some(profile);
         }
     }
 
@@ -494,7 +523,7 @@ impl State {
             .set_name(profile, &format!("Profile {}", profile.number()));
         self.use_profile(profile);
         self.edit_profile(profile);
-        crate::tray::refresh(self);
+        self.publish();
     }
 
     pub fn edit_profile(&mut self, profile: Profile) {
@@ -520,7 +549,7 @@ impl State {
 
     pub fn check_for_updates(&mut self) {
         self.updater.check();
-        crate::tray::refresh(self);
+        self.publish();
     }
 
     pub fn install_update(&mut self) {
@@ -539,7 +568,7 @@ impl State {
     pub fn close_dialog(&mut self) {
         if let Some(Dialog::Profile { profile, name }) = self.dialog.take() {
             self.settings.set_name(profile, &name.text);
-            crate::tray::refresh(self);
+            self.publish();
         }
     }
 
@@ -550,7 +579,7 @@ impl State {
             Some(role)
         };
         self.settings.set_role(profile, next);
-        crate::tray::refresh(self);
+        self.publish();
     }
 
     pub fn set_mac_layout(&mut self, profile: Profile, on: bool) {
@@ -622,7 +651,7 @@ impl State {
         {
             self.use_profile(other);
         }
-        crate::tray::refresh(self);
+        self.publish();
     }
 
     pub fn colour_slot(&self) -> Option<ColourSlot> {
@@ -662,6 +691,9 @@ impl State {
                 self.saving = self.writes.reconnected();
                 self.designs.clear();
                 self.per_key.clear();
+                if let Some(change) = self.waiting.take() {
+                    self.obey(change);
+                }
             }
             Event::Lost(reason) => {
                 self.leave_keyboard(Link::Searching);
@@ -683,6 +715,7 @@ impl State {
                 self.saving = problem.map_or(Saving::Idle, Saving::Failed);
             }
             Event::ActiveProfile(active) => {
+                self.selecting = None;
                 if let Some(snapshot) = self.snapshot.as_mut() {
                     snapshot.active = active;
                 }
@@ -748,6 +781,7 @@ impl State {
             self.close_dialog();
         }
         self.link = link;
+        self.selecting = None;
         self.notice = None;
         self.snapshot = None;
         self.per_key.clear();
