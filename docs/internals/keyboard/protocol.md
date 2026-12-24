@@ -113,7 +113,7 @@ The vendor's panel for this family has no command to read or set the Windows or 
 
 ## Traps
 
-- `0x02` stores the settings in the active profile, whatever profile number the record carries. Seen on a Fuji 87 ANSI UA, firmware 20.28: a record numbered 2 replaced the settings of profile 3 while profile 3 was active, and profile 2 kept its own. `0x03` does go to the profile it names.
+- `0x02` stores the settings in the active profile, whatever profile number the record carries. Seen on a Fuji 87 ANSI UA, firmware 20.28: a record numbered 2 replaced the settings of profile 3 while profile 3 was active, and profile 2 kept its own. The worker therefore reads the active profile right before each `0x02` write and drops the write when the keyboard has moved to another profile. `0x03` does go to the profile it names.
 - The settings hold 8 colours: red at `[58..65]`, green at `[66..73]`, blue at `[74..81]`. The byte at `[37 + effect]` picks one of them, or is 8 for rainbow. A Fuji 87 ANSI UA with 7 there shows white, its eighth colour; 1 to 6 are inferred from that. The vendor's panel writes only 0 or 8 to this byte and never reads it back.
 - A `0x03` write to a profile's base layer is acknowledged but not kept until a `0x03` write to the same profile's Fn layer follows it. The vendor's panel always writes both. The worker writes the Fn layer back after every base layer write.
 - A `0x83` reply carries the 192 keymap bytes and then 56 bytes left over from an earlier reply, often the start of the Fn layer. They are not part of the keymap.

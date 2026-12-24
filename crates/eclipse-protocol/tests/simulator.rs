@@ -112,6 +112,32 @@ fn written_lighting_is_read_back_as_the_payload_behind_the_echo() {
     assert_eq!(stored.profile_settings().lighting(), solid);
 }
 
+#[test]
+fn written_settings_land_in_the_active_profile_whatever_number_they_carry() {
+    let mut simulator = simulator();
+    let before = ask(&mut simulator, &Request::ReadSettings(profile(1))).profile_settings();
+    let solid = Lighting {
+        effect: Effect::SOLID,
+        rainbow: false,
+        color: Rgb::new(10, 20, 30),
+        direction: None,
+        ..before.lighting()
+    };
+    let numbered_1 = before.with_lighting(&solid, 5);
+    assert_eq!(
+        ask(&mut simulator, &Request::ReadActiveProfile).active_profile(),
+        Some(profile(2))
+    );
+    ask(&mut simulator, &Request::WriteSettings(Box::new(numbered_1)));
+    let stored = |simulator: &mut Simulator, n: u8| {
+        ask(simulator, &Request::ReadSettings(profile(n))).profile_settings()
+    };
+    assert_eq!(stored(&mut simulator, 1), before);
+    let landed = stored(&mut simulator, 2);
+    assert_eq!(landed.lighting(), solid);
+    assert_eq!(landed.profile_number(), 2);
+}
+
 fn colour_slot(n: u8) -> ColourSlot {
     ColourSlot::new(n).unwrap_or_else(|| panic!("colour slot {n}"))
 }

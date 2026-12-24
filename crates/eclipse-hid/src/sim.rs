@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use eclipse_protocol::{Model, Reply, Request, Simulator};
+use eclipse_protocol::{Model, Profile, Reply, Request, Simulator};
 
 use crate::{Error, Port, Transport};
 
@@ -20,7 +20,13 @@ pub struct SimulatedPort {
 
 #[derive(Debug)]
 pub struct Frozen<'a> {
-    _keyboard: MutexGuard<'a, Keyboard>,
+    keyboard: MutexGuard<'a, Keyboard>,
+}
+
+impl Frozen<'_> {
+    pub fn select(mut self, profile: Profile) {
+        self.keyboard.simulator.answer(&Request::SelectProfile(profile));
+    }
 }
 
 impl SimulatedPort {
@@ -52,7 +58,7 @@ impl SimulatedPort {
 
     pub fn freeze(&self) -> Frozen<'_> {
         Frozen {
-            _keyboard: self.lock(),
+            keyboard: self.lock(),
         }
     }
 

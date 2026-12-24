@@ -622,6 +622,12 @@ impl State {
                 }
                 self.saving = problem.map_or(Saving::Saved, Saving::Failed);
             }
+            Event::SettingsOvertaken { profile, settings } => {
+                if let Some(snapshot) = self.snapshot.as_mut() {
+                    snapshot.profile_mut(profile).settings = settings;
+                }
+                self.saving = problem.map_or(Saving::Idle, Saving::Failed);
+            }
             Event::PerKeyColours {
                 profile,
                 slot,

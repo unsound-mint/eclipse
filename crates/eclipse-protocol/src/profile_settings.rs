@@ -1,6 +1,6 @@
 use crate::lighting::{Direction, Effect, LINEAR, Lighting, MAX_LEVEL, ROTARY, Rgb};
 use crate::per_key::ColourSlot;
-use crate::request::PAYLOAD_LEN;
+use crate::request::{PAYLOAD_LEN, Profile};
 
 const EFFECT: usize = 8;
 const BRIGHTNESS: usize = 9;
@@ -29,6 +29,12 @@ impl ProfileSettings {
 
     pub fn profile_number(&self) -> u8 {
         self.bytes[1]
+    }
+
+    pub(crate) fn stored_in(&self, profile: Profile) -> ProfileSettings {
+        let mut bytes = self.bytes;
+        bytes[1] = profile.number();
+        ProfileSettings { bytes }
     }
 
     pub fn lighting(&self) -> Lighting {

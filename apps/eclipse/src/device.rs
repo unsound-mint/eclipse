@@ -95,6 +95,10 @@ pub enum Event {
         settings: ProfileSettings,
         verified: bool,
     },
+    SettingsOvertaken {
+        profile: Profile,
+        settings: ProfileSettings,
+    },
     PerKeyColours {
         profile: Profile,
         slot: ColourSlot,
@@ -129,6 +133,10 @@ impl Event {
                 ..
             } => Some(format!(
                 "Profile {} kept different lighting than the one written",
+                profile.number()
+            )),
+            Event::SettingsOvertaken { profile, .. } => Some(format!(
+                "The keyboard switched to another profile first, so the lighting of profile {} is unchanged",
                 profile.number()
             )),
             Event::PerKeyColours {
@@ -337,6 +345,20 @@ fn handle<T: Transport>(
                 report(Event::WriteRefused(refusal));
                 return Ok(());
             }
+            if let Write::Settings(profile, _) = &write {
+                poll_active(connection, report)?;
+                if connection.active != Some(*profile) {
+                    let settings = connection
+                        .keyboard
+                        .send(&Request::ReadSettings(*profile))?
+                        .profile_settings();
+                    report(Event::SettingsOvertaken {
+                        profile: *profile,
+                        settings,
+                    });
+                    return Ok(());
+                }
+            }
             let fn_layer = match &write {
                 // VENDOR: the Onionite V2 acknowledges a base layer write but keeps it only once the same profile's Fn layer is written after it, as CommonKeyboardSeries.ApplyKeyBinding always does.
                 Write::Keymap(profile, Layer::Base, _) => {
@@ -420,13 +442,30 @@ fn coalesce(first: Command, rx: &Receiver<Command>) -> Vec<Command> {
     commands.extend(rx.try_iter());
     let mut kept: Vec<Command> = Vec::with_capacity(commands.len());
     for command in commands.into_iter().rev() {
-        let superseded = kept.iter().any(|later| same_target(later, &command));
+        let superseded = kept
+            .iter()
+            .rev()
+            .take_while(|later| !depends_on(later, &command))
+            .any(|later| same_target(later, &command));
         if !superseded {
             kept.push(command);
         }
     }
     kept.reverse();
     kept
+}
+
+fn depends_on(later: &Command, earlier: &Command) -> bool {
+    matches!(
+        (later, earlier),
+        (
+            Command::Write(Write::Settings(..)),
+            Command::Write(Write::Select(_))
+        ) | (
+            Command::Write(Write::Select(_)),
+            Command::Write(Write::Settings(..))
+        )
+    )
 }
 
 fn same_target(a: &Command, b: &Command) -> bool {
@@ -615,6 +654,13 @@ mod tests {
         }
     }
 
+    fn stored_settings(rig: &Rig, n: u8) -> ProfileSettings {
+        simulated(rig)
+            .send(&Request::ReadSettings(profile(n)))
+            .unwrap_or_else(|e| panic!("read: {e}"))
+            .profile_settings()
+    }
+
     fn solid(n: u8) -> (ProfileSettings, Lighting) {
         let settings = fixture_snapshot().profile(profile(n)).settings.clone();
         let solid = Lighting {
@@ -630,6 +676,8 @@ mod tests {
     #[test]
     fn written_lighting_is_read_back_and_verified() {
         let rig = Rig::connected();
+        rig.worker.write(Write::Select(profile(3)));
+        assert!(matches!(rig.next(), Event::ActiveProfile(Some(p)) if p == profile(3)));
         let (settings, solid) = solid(3);
         rig.worker.write(Write::Settings(profile(3), Box::new(settings)));
         match rig.next() {
@@ -645,6 +693,8 @@ mod tests {
     #[test]
     fn a_lighting_write_the_keyboard_ignores_is_reported_unverified() {
         let rig = Rig::connected();
+        rig.worker.write(Write::Select(profile(1)));
+        assert!(matches!(rig.next(), Event::ActiveProfile(Some(p)) if p == profile(1)));
         rig.port.ignore_next_write();
         let (settings, _) = solid(1);
         rig.worker.write(Write::Settings(profile(1), Box::new(settings)));
@@ -656,6 +706,67 @@ mod tests {
             } => assert_eq!(settings, fixture_snapshot().profile(profile(1)).settings),
             other => panic!("expected unverified lighting, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn lighting_for_a_profile_the_keyboard_just_left_changes_no_profile() {
+        let simulator =
+            Simulator::from_recording(&fixture()).unwrap_or_else(|| panic!("the fixture holds every read"));
+        let mut port = SimulatedPort::plugged_in(simulator, model(crate::FIXTURE_MODEL));
+        let keyboard = match port.open() {
+            Ok(Some(keyboard)) => keyboard,
+            _ => panic!("the simulated keyboard opens"),
+        };
+        let mut connection = Connection {
+            identity: fixture_snapshot().identity,
+            active: Some(profile(2)),
+            keyboard,
+        };
+        port.freeze().select(profile(3));
+        let mut s = State::new(Settings::memory());
+        s.apply(Event::Connected(Box::new(fixture_snapshot())));
+        let (settings, _) = solid(2);
+        let write = Command::Write(Write::Settings(profile(2), Box::new(settings)));
+        assert!(handle(&mut connection, write, &mut |event| s.apply(event)).is_ok());
+        for n in 1..=3 {
+            let stored = connection
+                .keyboard
+                .send(&Request::ReadSettings(profile(n)))
+                .unwrap_or_else(|e| panic!("{e}"))
+                .profile_settings();
+            assert_eq!(stored, fixture_snapshot().profile(profile(n)).settings);
+        }
+        assert_eq!(s.active(), Some(profile(3)));
+        assert_eq!(s.editing, profile(3));
+        assert_eq!(
+            s.snapshot.as_ref().map(|snapshot| &snapshot.profiles),
+            Some(&fixture_snapshot().profiles)
+        );
+        assert!(matches!(s.saving, crate::model::Saving::Failed(_)));
+    }
+
+    #[test]
+    fn lighting_queued_between_two_selections_reaches_the_profile_it_was_meant_for() {
+        let rig = Rig::connected();
+        let (settings, solid) = solid(1);
+        {
+            let _frozen = rig.port.freeze();
+            thread::sleep(Duration::from_millis(50));
+            rig.worker.write(Write::Select(profile(1)));
+            rig.worker.write(Write::Settings(profile(1), Box::new(settings)));
+            rig.worker.write(Write::Select(profile(3)));
+        }
+        rig.quiet_for(Duration::from_millis(200));
+        assert_eq!(stored_settings(&rig, 1).lighting(), solid);
+        assert_eq!(
+            stored_settings(&rig, 3),
+            fixture_snapshot().profile(profile(3)).settings
+        );
+        let active = simulated(&rig)
+            .send(&Request::ReadActiveProfile)
+            .unwrap_or_else(|e| panic!("read: {e}"))
+            .active_profile();
+        assert_eq!(active, Some(profile(3)));
     }
 
     #[test]
