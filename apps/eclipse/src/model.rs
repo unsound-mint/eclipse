@@ -9,6 +9,7 @@ use eclipse_protocol::{
 use rune::{AppHandle, LocalTime, TextEdit, Tray};
 
 use crate::device::{Event, Worker, Write};
+use crate::login::Login;
 use crate::presets;
 use crate::settings::{Role, Settings};
 use crate::tester::Tester;
@@ -298,6 +299,7 @@ pub struct State {
     pub tray: Arc<Mutex<Option<Tray>>>,
     pub updater: Updater,
     pub designs: BTreeMap<Profile, ColourSlot>,
+    pub login: Login,
 }
 
 impl std::fmt::Debug for State {
@@ -342,6 +344,7 @@ impl State {
             tray: Arc::new(Mutex::new(None)),
             updater: Updater::showing(Update::Off),
             designs: BTreeMap::new(),
+            login: Login::default(),
         }
     }
 
@@ -529,6 +532,7 @@ impl State {
 
     pub fn open_settings(&mut self) {
         self.dialog = Some(Dialog::Settings);
+        crate::login::refresh(self);
     }
 
     pub fn close_dialog(&mut self) {

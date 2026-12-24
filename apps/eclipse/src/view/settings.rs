@@ -55,10 +55,12 @@ pub fn view(s: &State, p: Palette) -> El {
                     .child(widgets::setting(
                         "login",
                         "Open at login",
-                        "Starts Eclipse in the menu bar so the switch above happens without opening this window.",
+                        &s.login.problem.clone().unwrap_or_else(|| {
+                            "Starts Eclipse in the menu bar so the switch above happens without opening this window.".to_owned()
+                        }),
                         widgets::toggle(
                             "login-toggle",
-                            s.settings.launch_at_login(),
+                            s.login.on,
                             p,
                             crate::login::toggle,
                         )

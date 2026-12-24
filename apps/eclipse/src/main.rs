@@ -26,6 +26,8 @@ use rune::{App, AppSpec, Key, KeyEvent, LocalTime, Mods, TextEdit, Tx};
 use crate::model::{Link, Lost, PerKey, Reveal, State, Tab};
 use crate::settings::Settings;
 
+const BACKGROUND: &str = "--background";
+
 const HEADLESS_FLAGS: [&str; 10] = [
     "--snap",
     "--tree",
@@ -305,7 +307,7 @@ fn main() {
         .titlebar(rune::Titlebar::new(view::HEADER_HEIGHT))
         .keep_running()
         .on_focus(focus_the_tester);
-    let background = std::env::args().any(|a| a == "--background");
+    let background = std::env::args().any(|a| a == BACKGROUND);
     if background {
         app = app.windowless();
     }

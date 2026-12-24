@@ -61,7 +61,6 @@ pub struct Settings {
     roles: [Option<Role>; 3],
     names: [Option<String>; 3],
     auto_switch: bool,
-    launch_at_login: bool,
     target: AutoTarget,
 }
 
@@ -82,13 +81,11 @@ impl Settings {
         });
         let names = Profile::ALL.map(|p| prefs.get::<String>(&name_key(p)).and_then(|n| custom_name(&n)));
         let auto_switch = prefs.get::<bool>("auto_switch").unwrap_or(false);
-        let launch_at_login = prefs.get::<bool>("launch_at_login").unwrap_or(false);
         let settings = Settings {
             prefs,
             roles,
             names,
             auto_switch,
-            launch_at_login,
             target: AutoTarget::default(),
         };
         settings.target.set(settings.compute_target());
@@ -148,17 +145,6 @@ impl Settings {
             crate::log::line(&format!("Could not save auto switch: {e:?}"));
         }
         self.target.set(self.compute_target());
-    }
-
-    pub fn launch_at_login(&self) -> bool {
-        self.launch_at_login
-    }
-
-    pub fn remember_launch_at_login(&mut self, on: bool) {
-        self.launch_at_login = on;
-        if let Err(e) = self.prefs.set("launch_at_login", &on) {
-            crate::log::line(&format!("Could not save launch at login: {e:?}"));
-        }
     }
 
     pub fn profile_for(&self, role: Role) -> Option<Profile> {
